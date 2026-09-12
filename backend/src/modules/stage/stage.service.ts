@@ -33,6 +33,17 @@ export class StageService {
           boards: { orderBy: { order: 'asc' } },
         },
       });
+    } else if (stage.boards.length === 0) {
+      const defaultBoard = await this.prisma.stageBoard.create({
+        data: {
+          stageId: stage.id,
+          name: 'Main Board',
+          slug: 'main-board',
+          description: 'Primary visual workspace',
+          order: 0,
+        },
+      });
+      stage.boards = [defaultBoard];
     }
 
     return stage;

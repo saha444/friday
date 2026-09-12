@@ -230,6 +230,78 @@ export enum MilestoneStatus {
   DELAYED = 'DELAYED',
 }
 
+// ── Signature Colors (band-scoped user identity colors) ───────────────────────
+// Each Band member (crewmate) receives a stable visual identity color within
+// that Band (PRD §16 — Presence System). Every action a user takes in a Band
+// (discussions, replies, chat, activity, concerns) is rendered in their
+// signature color. Assignment is server-side: the first free palette color in
+// join order; beyond the palette, hues are generated via the golden angle.
+
+export const SIGNATURE_COLOR_PALETTE: string[] = [
+  '#9775fa', // violet
+  '#4dabf7', // blue
+  '#51cf66', // green
+  '#ffa94d', // orange
+  '#22b8cf', // cyan
+  '#f783ac', // pink
+  '#ffd43b', // yellow
+  '#ff6b6b', // red
+  '#38d9a9', // teal
+  '#748ffc', // indigo
+  '#a9e34b', // lime
+  '#da77f2', // magenta
+  '#63e6be', // turquoise
+  '#e8590c', // dark orange
+  '#b197fc', // lavender
+  '#66d9e8', // light cyan
+];
+
+export function hslToHex(h: number, s: number, l: number): string {
+  const sn = s / 100;
+  const ln = l / 100;
+  const a = sn * Math.min(ln, 1 - ln);
+  const channel = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const value = ln - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1)));
+    return Math.round(255 * value)
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return `#${channel(0)}${channel(8)}${channel(4)}`;
+}
+
+/**
+ * Returns the next free signature color for a Band given the colors already
+ * taken by its members. Deterministic: palette order first, then golden-angle
+ * HSL generation, so the same membership sequence always yields the same colors.
+ */
+export function nextSignatureColor(taken: Array<string | null | undefined>): string {
+  const used = new Set(
+    taken.filter((c): c is string => typeof c === 'string' && c.length > 0).map((c) => c.toLowerCase()),
+  );
+  for (const color of SIGNATURE_COLOR_PALETTE) {
+    if (!used.has(color.toLowerCase())) return color;
+  }
+  let i = used.size;
+  for (;;) {
+    const hex = hslToHex((i * 137.508) % 360, 72, 64);
+    if (!used.has(hex.toLowerCase())) return hex;
+    i += 1;
+  }
+}
+
+/**
+ * Stable client-side fallback for a user whose band-scoped color is unknown
+ * (e.g. external authors). Derived deterministically from the seed string.
+ */
+export function fallbackSignatureColor(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    h = (h * 31 + seed.charCodeAt(i)) % 360;
+  }
+  return hslToHex(h, 72, 64);
+}
+
 // ── API Response Types ────────────────────────────────────────────────────────
 
 export interface ApiResponse<T = unknown> {
@@ -264,6 +336,32 @@ export interface UserProfile {
   bio: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A user as embedded in band-scoped responses, carrying their signature color. */
+export interface UserWithSignatureColor {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  signatureColor?: string | null;
+}
+
+/** Band membership row as returned by member endpoints. */
+export interface BandMember {
+  id: string;
+  userId: string;
+  bandId: string;
+  role: BandMemberRole;
+  signatureColor: string | null;
+  joinedAt: string;
+  user: {
+    id: string;
+    username: string;
+    displayName: string;
+    avatarUrl: string | null;
+    email?: string | null;
+  };
 }
 
 // ── Band Types ────────────────────────────────────────────────────────────────
@@ -371,12 +469,60 @@ export interface ArchitectureGenerationResult {
   error?: string;
 }
 
+export type ArchitectureComponentStatus =
+  | 'CONFIRMED'
+  | 'AI_SUGGESTED'
+  | 'INFERRED'
+  | 'ASSUMPTION'
+  | 'UNRESOLVED'
+  | 'REVIEW_REQUIRED'
+  | 'REMOVED';
+
+export type ArchitectureRelationshipType =
+  | 'DEPENDS_ON'
+  | 'CALLS'
+  | 'USES'
+  | 'STORES_IN'
+  | 'READS_FROM'
+  | 'WRITES_TO'
+  | 'SENDS_TO'
+  | 'RECEIVES_FROM'
+  | 'IMPLEMENTS'
+  | 'AFFECTS'
+  | 'DERIVED_FROM'
+  | 'RELATED_TO';
+
+export type ArchitectureViewMode =
+  | 'system_overview'
+  | 'application_flow'
+  | 'feature_flow'
+  | 'data_flow'
+  | 'architecture_detail';
+
 export interface ArchitectureNodeData {
   id: string;
   label: string;
   type: string;
   description: string;
   technology: string;
+  purpose?: string;
+  status?: ArchitectureComponentStatus;
+  source?: 'PRD' | 'FLOW' | 'REQUIREMENT' | 'GEMINI_SUGGESTION' | 'USER_MANUAL' | 'ENGINE_INFERRED';
+  sourceRequirements?: string[]; // e.g. ["FR-001", "FR-004"]
+  sourceFeatures?: string[];
+  sourcePages?: string[];
+  sourceFlows?: string[];
+  sourceEntities?: string[];
+  sourceDecisions?: string[];
+  dependsOn?: string[];
+  usedBy?: string[];
+  apis?: string[];
+  data?: string[];
+  reason?: string;
+  evidence?: string;
+  confidence?: 'HIGH' | 'MEDIUM' | 'LOW';
+  assumptions?: string[];
+  requirementIdentifier?: string; // legacy convenience link
   x?: number;
   y?: number;
 }
@@ -386,7 +532,53 @@ export interface ArchitectureEdgeData {
   source: string;
   target: string;
   label?: string;
-  relationshipType?: string;
+  relationshipType?: ArchitectureRelationshipType | string;
+  evidence?: string;
+  dataFlow?: string;
+  animated?: boolean;
+}
+
+export interface ArchitectureBoardSummary {
+  id: string;
+  bandId: string;
+  name: string;
+  slug: string;
+  description?: string;
+  viewMode: ArchitectureViewMode;
+  visibleNodeIds: string[];
+  visibleEdgeIds: string[];
+  layoutDirection: 'TB' | 'LR' | 'BT' | 'RL';
+  zoom: number;
+  positionX: number;
+  positionY: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArchitectureValidationReport {
+  overallHealth: 'EXCELLENT' | 'GOOD' | 'NEEDS_REVIEW' | 'INCOMPLETE';
+  requirementCoveragePercentage: number;
+  flowCoveragePercentage: number;
+  traceabilityRating: 'HIGH' | 'MEDIUM' | 'LOW';
+  totalComponents: number;
+  confirmedComponents: number;
+  unresolvedComponents: number;
+  suggestedComponents: number;
+  warnings: Array<{
+    code: string;
+    componentId?: string;
+    message: string;
+    severity: 'CRITICAL' | 'WARNING' | 'INFO';
+  }>;
+}
+
+export interface ArchitectureDiffResult {
+  previousVersionNumber: number;
+  currentVersionNumber: number;
+  newNodes: ArchitectureNodeData[];
+  modifiedNodes: Array<{ current: ArchitectureNodeData; previous: ArchitectureNodeData; diffKeys: string[] }>;
+  removedNodes: ArchitectureNodeData[];
+  affectedNodes: Array<{ node: ArchitectureNodeData; reason: string }>;
 }
 
 // ── Planning Domain Interfaces ────────────────────────────────────────────────

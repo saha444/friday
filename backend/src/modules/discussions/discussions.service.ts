@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateDiscussionDto, AddReplyDto, UpdateDiscussionStatusDto } from './dto/discussion.dto';
-import { DiscussionStatus } from '@prisma/client';
+import { DiscussionStatus, BandMemberRole } from '@prisma/client';
+import { bandUserSelect, flattenAuthor } from '../../common/signature-colors';
 
 @Injectable()
 export class DiscussionsService {
@@ -10,37 +11,48 @@ export class DiscussionsService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async getBandDiscussions(bandId: string, filePath?: string, status?: DiscussionStatus) {
-    return this.prisma.discussion.findMany({
+  async getBandDiscussions(bandId: string, filePath?: string, status?: DiscussionStatus, search?: string) {
+    const discussions = await this.prisma.discussion.findMany({
       where: {
         bandId,
         ...(filePath ? { filePath } : {}),
         ...(status ? { status } : {}),
+        // Chat search: matches discussion text and any reply in the thread.
+        ...(search?.trim()
+          ? {
+              OR: [
+                { title: { contains: search.trim(), mode: 'insensitive' } },
+                { description: { contains: search.trim(), mode: 'insensitive' } },
+                { codeContext: { contains: search.trim(), mode: 'insensitive' } },
+                {
+                  replies: {
+                    some: { content: { contains: search.trim(), mode: 'insensitive' } },
+                  },
+                },
+              ],
+            }
+          : {}),
       },
       include: {
-        author: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true },
-        },
+        author: bandUserSelect(bandId),
         _count: {
           select: { replies: true, concerns: true },
         },
       },
       orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
     });
+
+    return discussions.map((d) => ({ ...d, author: flattenAuthor(d.author) }));
   }
 
   async getDiscussion(bandId: string, discussionId: string) {
     const discussion = await this.prisma.discussion.findFirst({
       where: { id: discussionId, bandId },
       include: {
-        author: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true },
-        },
+        author: bandUserSelect(bandId),
         replies: {
           include: {
-            author: {
-              select: { id: true, username: true, displayName: true, avatarUrl: true },
-            },
+            author: bandUserSelect(bandId),
           },
           orderBy: { createdAt: 'asc' },
         },
@@ -49,7 +61,12 @@ export class DiscussionsService {
     });
 
     if (!discussion) throw new NotFoundException('Discussion not found');
-    return discussion;
+
+    return {
+      ...discussion,
+      author: flattenAuthor(discussion.author),
+      replies: discussion.replies.map((r) => ({ ...r, author: flattenAuthor(r.author) })),
+    };
   }
 
   async createDiscussion(bandId: string, userId: string, dto: CreateDiscussionDto) {
@@ -60,7 +77,7 @@ export class DiscussionsService {
         .digest('hex');
     }
 
-    return this.prisma.discussion.create({
+    const created = await this.prisma.discussion.create({
       data: {
         bandId,
         authorId: userId,
@@ -78,29 +95,29 @@ export class DiscussionsService {
         commitSha: dto.commitSha,
       },
       include: {
-        author: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true },
-        },
+        author: bandUserSelect(bandId),
       },
     });
+
+    return { ...created, author: flattenAuthor(created.author) };
   }
 
   async addReply(discussionId: string, userId: string, dto: AddReplyDto) {
     const discussion = await this.prisma.discussion.findUnique({ where: { id: discussionId } });
     if (!discussion) throw new NotFoundException('Discussion not found');
 
-    return this.prisma.discussionReply.create({
+    const reply = await this.prisma.discussionReply.create({
       data: {
         discussionId,
         authorId: userId,
         content: dto.content,
       },
       include: {
-        author: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true },
-        },
+        author: bandUserSelect(discussion.bandId),
       },
     });
+
+    return { ...reply, author: flattenAuthor(reply.author) };
   }
 
   async updateStatus(discussionId: string, userId: string, dto: UpdateDiscussionStatusDto) {
@@ -116,5 +133,25 @@ export class DiscussionsService {
         resolvedById: isResolved ? userId : null,
       },
     });
+  }
+
+  /**
+   * Delete a discussion and its replies (cascades). Only the Band creator or
+   * a Band Admin (Crew Lead) may delete anchored discussions.
+   */
+  async deleteDiscussion(bandId: string, requestingUserId: string, discussionId: string) {
+    const discussion = await this.prisma.discussion.findFirst({
+      where: { id: discussionId, bandId },
+    });
+    if (!discussion) throw new NotFoundException('Discussion not found');
+
+    const membership = await this.prisma.bandMembership.findUnique({
+      where: { userId_bandId: { userId: requestingUserId, bandId } },
+    });
+    if (!membership || membership.role !== BandMemberRole.ADMIN) {
+      throw new ForbiddenException('Only the Band creator or a Crew Lead can delete discussions');
+    }
+
+    return this.prisma.discussion.delete({ where: { id: discussionId } });
   }
 }

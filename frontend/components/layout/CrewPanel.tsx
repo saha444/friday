@@ -3,14 +3,15 @@
 import React, { useState, useEffect } from 'react';
 import {
   Users,
-  MessageSquare,
-  Send,
-  Hash,
+  Palette,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
-
-type RightTab = 'members' | 'chat';
+import {
+  SIGNATURE_COLOR_PALETTE,
+  colorMapFromMembers,
+  fallbackSignatureColor,
+} from '../../lib/signature-colors';
 
 interface CrewPanelProps {
   width?: number;
@@ -18,71 +19,48 @@ interface CrewPanelProps {
 
 export default function CrewPanel({ width }: CrewPanelProps) {
   const { activeBand, user, setIsHomeView, setActiveDmUser } = useWorkspaceStore();
-  const [activeTab, setActiveTab] = useState<RightTab>('members');
   const [members, setMembers] = useState<any[]>([]);
-  const [channels, setChannels] = useState<any[]>([]);
-  const [activeChannel, setActiveChannel] = useState<any | null>(null);
-  const [messages, setMessages] = useState<any[]>([]);
-  const [chatInput, setChatInput] = useState('');
-  const [isSending, setIsSending] = useState(false);
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [isUpdatingColor, setIsUpdatingColor] = useState(false);
+
+  // Signature color lookup: userId → band-scoped color (with deterministic fallback)
+  const colorMap = colorMapFromMembers(members);
+  const myMembership = members.find((m) => m.user?.id === user?.id);
+  const myColor =
+    myMembership?.signatureColor || (user ? fallbackSignatureColor(user.id) : '#9775fa');
 
   useEffect(() => {
     if (!activeBand) return;
-    loadBandMembersAndChat();
+    loadBandMembers();
   }, [activeBand]);
 
-  useEffect(() => {
-    if (activeChannel) {
-      loadChannelMessages(activeChannel.id);
-    }
-  }, [activeChannel]);
-
-  async function loadBandMembersAndChat() {
+  async function loadBandMembers() {
     if (!activeBand) return;
     try {
-      const [membersRes, channelsRes] = await Promise.all([
-        api.get(`/bands/${activeBand.id}/members`).catch(() => []),
-        api.get(`/bands/${activeBand.id}/chat/channels`).catch(() => []),
-      ]);
+      const membersRes = await api.get(`/bands/${activeBand.id}/members`).catch(() => []);
       setMembers(membersRes || []);
-      setChannels(channelsRes || []);
-      if (channelsRes && channelsRes.length > 0) {
-        setActiveChannel(channelsRes[0]);
-      }
     } catch (err) {
-      console.error('Failed to load band members or chat', err);
-    }
-  }
-
-  async function loadChannelMessages(channelId: string) {
-    try {
-      const msgs = await api.get(`/chat/channels/${channelId}/messages`);
-      setMessages(msgs || []);
-    } catch (err) {
-      console.error('Failed to load channel messages', err);
-    }
-  }
-
-  async function handleSendChatMessage(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeChannel || !chatInput.trim() || isSending) return;
-    setIsSending(true);
-    try {
-      const newMsg = await api.post(`/chat/channels/${activeChannel.id}/messages`, {
-        content: chatInput.trim(),
-      });
-      setMessages([...messages, newMsg]);
-      setChatInput('');
-    } catch (err: any) {
-      alert(`Chat error: ${err.message}`);
-    } finally {
-      setIsSending(false);
+      console.error('Failed to load band members', err);
     }
   }
 
   function handleStartDmWithMember(targetUser: any) {
     setActiveDmUser(targetUser);
     setIsHomeView(true);
+  }
+
+  async function handlePickSignatureColor(color: string) {
+    if (!activeBand || !user || isUpdatingColor) return;
+    setIsUpdatingColor(true);
+    try {
+      await api.patch(`/bands/${activeBand.id}/members/${user.id}/signature-color`, { color });
+      setIsPickerOpen(false);
+      await loadBandMembers();
+    } catch (err: any) {
+      alert(`Could not update signature color: ${err.message}`);
+    } finally {
+      setIsUpdatingColor(false);
+    }
   }
 
   // Group members by role
@@ -93,47 +71,28 @@ export default function CrewPanel({ width }: CrewPanelProps) {
   return (
     <aside
       style={{ width: width ? `${width}px` : undefined }}
-      className="w-64 bg-[#080808] border-l border-[#1a1a1a] flex flex-col shrink-0 select-none overflow-hidden font-inconsolata"
+      className="w-64 bg-[#080808] border-l border-[#1a1a1a] flex flex-col shrink-0 select-none overflow-hidden"
     >
-      {/* Header Tabs: Members vs Live Chat */}
-      <div className="h-12 border-b border-[#1a1a1a] px-3 flex items-center justify-between bg-[#0e0e0e] shrink-0">
-        <div className="flex items-center space-x-1.5 w-full bg-[#141414] p-1 rounded-lg border border-[#222222]">
-          <button
-            onClick={() => setActiveTab('members')}
-            className={`flex-1 py-1.5 rounded text-xs font-semibold flex items-center justify-center space-x-1.5 transition-all ${
-              activeTab === 'members'
-                ? 'bg-[#242424] text-white shadow-sm'
-                : 'text-zinc-400 hover:text-white'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Crew ({members.length || 1})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('chat')}
-            className={`flex-1 py-1.5 rounded text-xs font-semibold flex items-center justify-center space-x-1.5 transition-all ${
-              activeTab === 'chat'
-                ? 'bg-[#242424] text-white shadow-sm'
-                : 'text-zinc-400 hover:text-white'
-            }`}
-          >
-            <MessageSquare className="w-4 h-4" />
-            <span>Crew Chat</span>
-          </button>
+      {/* Header: Crew */}
+      <div className="h-12 border-b border-[#1a1a1a] px-3 flex items-center bg-[#0e0e0e] shrink-0">
+        <div className="flex items-center space-x-1.5 text-zinc-300">
+          <Users className="w-4 h-4" />
+          <span className="text-xs font-semibold">Crew ({members.length || 1})</span>
         </div>
       </div>
 
-      {/* MEMBERS TAB */}
-      {activeTab === 'members' && (
-        <div className="flex-1 p-3 overflow-y-auto space-y-4">
+      {/* CREW MEMBERS */}
+      <div className="flex-1 p-3 overflow-y-auto space-y-4">
           {/* Leads */}
           <div className="space-y-1.5">
             <span className="text-xs font-bold text-zinc-500 uppercase tracking-wider block px-1">
               Crew Leads — {leads.length > 0 ? leads.length : 1}
             </span>
             {leads.length > 0 ? (
-              leads.map((m) => (
+              leads.map((m) => {
+                const color = colorMap[m.user?.id] || '#9775fa';
+                const isMe = m.user?.id === user?.id;
+                return (
                 <div
                   key={m.id}
                   onClick={() => handleStartDmWithMember(m.user)}
@@ -143,16 +102,37 @@ export default function CrewPanel({ width }: CrewPanelProps) {
                     <img
                       src={m.user?.avatarUrl || `https://api.dicebear.com/7.x/bottts/svg?seed=${m.user?.username}`}
                       alt={m.user?.displayName}
-                      className="w-8 h-8 rounded-full border border-zinc-700"
+                      className="w-8 h-8 rounded-full border-2"
+                      style={{ borderColor: color }}
                     />
                     <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#080808]" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-white truncate">{m.user?.displayName}</p>
+                    <div className="flex items-center space-x-1.5">
+                      <p className="text-sm font-semibold truncate" style={{ color }}>
+                        {m.user?.displayName}
+                      </p>
+                      {isMe && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setIsPickerOpen((v) => !v);
+                          }}
+                          className="shrink-0 p-0.5 rounded hover:bg-[#222222] transition-colors"
+                          title="Change my signature color"
+                        >
+                          <span
+                            className="block w-3.5 h-3.5 rounded-full border-2 border-[#080808] ring-1 ring-zinc-500"
+                            style={{ backgroundColor: color }}
+                          />
+                        </button>
+                      )}
+                    </div>
                     <p className="text-xs text-zinc-400 truncate">Core Architect</p>
                   </div>
                 </div>
-              ))
+                );
+              })
             ) : (
               <div className="px-2.5 py-2 rounded-lg hover:bg-[#161616] flex items-center space-x-2.5 cursor-pointer">
                 <div className="relative shrink-0">
@@ -177,7 +157,10 @@ export default function CrewPanel({ width }: CrewPanelProps) {
               <span className="text-xs font-bold text-zinc-500 uppercase tracking-wider block px-1">
                 Engineers — {engineers.length}
               </span>
-              {engineers.map((m) => (
+              {engineers.map((m) => {
+                const color = colorMap[m.user?.id] || '#9775fa';
+                const isMe = m.user?.id === user?.id;
+                return (
                 <div
                   key={m.id}
                   onClick={() => handleStartDmWithMember(m.user)}
@@ -187,16 +170,37 @@ export default function CrewPanel({ width }: CrewPanelProps) {
                     <img
                       src={m.user?.avatarUrl || `https://api.dicebear.com/7.x/bottts/svg?seed=${m.user?.username}`}
                       alt={m.user?.displayName}
-                      className="w-8 h-8 rounded-full border border-zinc-700"
+                      className="w-8 h-8 rounded-full border-2"
+                      style={{ borderColor: color }}
                     />
                     <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#080808]" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-zinc-200 truncate">{m.user?.displayName}</p>
+                    <div className="flex items-center space-x-1.5">
+                      <p className="text-sm font-semibold text-zinc-200 truncate" style={{ color }}>
+                        {m.user?.displayName}
+                      </p>
+                      {isMe && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setIsPickerOpen((v) => !v);
+                          }}
+                          className="shrink-0 p-0.5 rounded hover:bg-[#222222] transition-colors"
+                          title="Change my signature color"
+                        >
+                          <span
+                            className="block w-3.5 h-3.5 rounded-full border-2 border-[#080808] ring-1 ring-zinc-500"
+                            style={{ backgroundColor: color }}
+                          />
+                        </button>
+                      )}
+                    </div>
                     <p className="text-xs text-zinc-500 truncate">Engineer</p>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -206,7 +210,10 @@ export default function CrewPanel({ width }: CrewPanelProps) {
               <span className="text-xs font-bold text-zinc-500 uppercase tracking-wider block px-1">
                 Clients — {clients.length}
               </span>
-              {clients.map((m) => (
+              {clients.map((m) => {
+                const color = colorMap[m.user?.id] || '#9775fa';
+                const isMe = m.user?.id === user?.id;
+                return (
                 <div
                   key={m.id}
                   onClick={() => handleStartDmWithMember(m.user)}
@@ -216,77 +223,77 @@ export default function CrewPanel({ width }: CrewPanelProps) {
                     <img
                       src={m.user?.avatarUrl || `https://api.dicebear.com/7.x/bottts/svg?seed=${m.user?.username}`}
                       alt={m.user?.displayName}
-                      className="w-8 h-8 rounded-full border border-zinc-700"
+                      className="w-8 h-8 rounded-full border-2"
+                      style={{ borderColor: color }}
                     />
                     <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-sky-400 border-2 border-[#080808]" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-zinc-200 truncate">{m.user?.displayName}</p>
+                    <div className="flex items-center space-x-1.5">
+                      <p className="text-sm font-semibold text-zinc-200 truncate" style={{ color }}>
+                        {m.user?.displayName}
+                      </p>
+                      {isMe && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setIsPickerOpen((v) => !v);
+                          }}
+                          className="shrink-0 p-0.5 rounded hover:bg-[#222222] transition-colors"
+                          title="Change my signature color"
+                        >
+                          <span
+                            className="block w-3.5 h-3.5 rounded-full border-2 border-[#080808] ring-1 ring-zinc-500"
+                            style={{ backgroundColor: color }}
+                          />
+                        </button>
+                      )}
+                    </div>
                     <p className="text-xs text-zinc-500 truncate">Client Stakeholder</p>
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* BAND CHAT TAB */}
-      {activeTab === 'chat' && (
-        <div className="flex-1 flex flex-col h-full overflow-hidden">
-          {channels.length > 0 && (
-            <div className="px-3 py-2 border-b border-[#1a1a1a] flex items-center space-x-1.5 text-xs text-zinc-300 font-mono bg-[#0c0c0c]">
-              <Hash className="w-3.5 h-3.5 text-zinc-500" />
-              <span className="truncate">{activeChannel?.name || 'general'}</span>
+                );
+              })}
             </div>
           )}
 
-          {/* Messages */}
-          <div className="flex-1 p-3 overflow-y-auto space-y-3">
-            {messages.map((msg) => (
-              <div key={msg.id} className="space-y-1 select-text">
-                <div className="flex items-center space-x-2">
-                  <span className="font-bold text-white text-xs">
-                    {msg.author?.displayName || 'Teammate'}
-                  </span>
-                  <span className="text-xs text-zinc-500 font-mono">
-                    {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                </div>
-                <div className="text-zinc-300 text-sm leading-relaxed bg-[#121212] p-2.5 rounded-lg border border-[#202020]">
-                  {msg.content}
-                </div>
+          {/* Signature color picker (own color) */}
+          {isPickerOpen && (
+            <div className="p-2.5 rounded-lg bg-[#101010] border border-[#2a2a2a] space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-zinc-300 flex items-center space-x-1.5">
+                  <Palette className="w-3.5 h-3.5" />
+                  <span>My signature color</span>
+                </p>
+                <button
+                  onClick={() => setIsPickerOpen(false)}
+                  className="text-zinc-500 hover:text-zinc-300 text-xs"
+                >
+                  ✕
+                </button>
               </div>
-            ))}
-
-            {messages.length === 0 && (
-              <p className="text-zinc-500 text-center py-8 text-sm italic">
-                No messages in #{activeChannel?.name || 'general'} yet.
-              </p>
-            )}
-          </div>
-
-          {/* Composer */}
-          <form onSubmit={handleSendChatMessage} className="p-2.5 border-t border-[#1a1a1a] bg-[#0c0c0c] shrink-0">
-            <div className="relative flex items-center">
-              <input
-                type="text"
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder={`Message #${activeChannel?.name || 'general'}...`}
-                className="w-full bg-[#141414] border border-[#262626] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500 pr-10"
-              />
-              <button
-                type="submit"
-                disabled={!chatInput.trim() || isSending}
-                className="absolute right-2 p-1 rounded text-zinc-400 hover:text-white disabled:opacity-30 transition-colors"
-              >
-                <Send className="w-4 h-4" />
-              </button>
+              <div className="grid grid-cols-8 gap-1.5">
+                {SIGNATURE_COLOR_PALETTE.map((c) => (
+                  <button
+                    key={c}
+                    onClick={() => handlePickSignatureColor(c)}
+                    disabled={isUpdatingColor}
+                    className={`w-6 h-6 rounded-full transition-transform hover:scale-110 disabled:opacity-50 ${
+                      myColor.toLowerCase() === c.toLowerCase()
+                        ? 'ring-2 ring-white ring-offset-2 ring-offset-[#101010]'
+                        : ''
+                    }`}
+                    style={{ backgroundColor: c }}
+                    title={c}
+                  />
+                ))}
+              </div>
+              {isUpdatingColor && (
+                <p className="text-[10px] text-zinc-500">Updating…</p>
+              )}
             </div>
-          </form>
+          )}
         </div>
-      )}
     </aside>
   );
 }

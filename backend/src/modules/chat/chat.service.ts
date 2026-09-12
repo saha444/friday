@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { bandUserSelect, flattenAuthor } from '../../common/signature-colors';
 
 @Injectable()
 export class ChatService {
@@ -51,20 +52,32 @@ export class ChatService {
   }
 
   async getChannelMessages(channelId: string, limit = 50) {
-    return this.prisma.chatMessage.findMany({
+    const channel = await this.prisma.chatChannel.findUnique({
+      where: { id: channelId },
+      select: { id: true, bandId: true },
+    });
+    if (!channel) throw new NotFoundException('Channel not found');
+
+    const messages = await this.prisma.chatMessage.findMany({
       where: { channelId, deletedAt: null },
       include: {
-        author: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true },
-        },
+        author: bandUserSelect(channel.bandId),
       },
       orderBy: { createdAt: 'asc' },
       take: limit,
     });
+
+    return messages.map((m) => ({ ...m, author: flattenAuthor(m.author) }));
   }
 
   async sendChannelMessage(channelId: string, authorId: string, content: string, threadParentId?: string) {
-    return this.prisma.chatMessage.create({
+    const channel = await this.prisma.chatChannel.findUnique({
+      where: { id: channelId },
+      select: { id: true, bandId: true },
+    });
+    if (!channel) throw new NotFoundException('Channel not found');
+
+    const message = await this.prisma.chatMessage.create({
       data: {
         channelId,
         authorId,
@@ -72,11 +85,11 @@ export class ChatService {
         threadParentId,
       },
       include: {
-        author: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true },
-        },
+        author: bandUserSelect(channel.bandId),
       },
     });
+
+    return { ...message, author: flattenAuthor(message.author) };
   }
 
   async getDirectMessages(userId: string, targetUserId: string, limit = 50) {

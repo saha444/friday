@@ -7,6 +7,7 @@ import { AuthService } from './auth.service';
 import { GitHubOAuthStrategy } from './strategies/github-oauth.strategy';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { UsersModule } from '../users/users.module';
+import { BandsModule } from '../bands/bands.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { UsersModule } from '../users/users.module';
       }),
     }),
     UsersModule,
+    BandsModule,
   ],
   controllers: [AuthController],
   providers: [AuthService, GitHubOAuthStrategy, JwtStrategy],

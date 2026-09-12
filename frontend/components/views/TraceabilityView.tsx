@@ -298,7 +298,7 @@ export default function TraceabilityView() {
   }
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#000000] overflow-y-auto p-6 space-y-6 select-none font-inconsolata">
+    <div className="flex-1 flex flex-col h-full bg-[#000000] overflow-y-auto p-6 space-y-6 select-none">
       {/* Header Banner */}
       <div className="p-5 rounded-xl bg-[#0c0c0c] border border-[#1a1a1a] shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -368,8 +368,8 @@ export default function TraceabilityView() {
           onClick={() => setSubTab('chain')}
           className={`px-3.5 py-1.5 rounded-md text-xs font-semibold tracking-wide transition-colors ${
             subTab === 'chain'
-              ? 'bg-[#1e1e1e] text-white border border-[#333333]'
-              : 'text-zinc-400 hover:text-white hover:bg-[#121212]'
+              ? 'bg-[#99f6e4]/10 text-[#99f6e4] border border-[#99f6e4]/40 shadow-sm'
+              : 'text-zinc-400 hover:text-[#99f6e4] hover:bg-[#99f6e4]/5'
           }`}
         >
           TRACEABILITY CHAIN
@@ -378,8 +378,8 @@ export default function TraceabilityView() {
           onClick={() => setSubTab('commits')}
           className={`px-3.5 py-1.5 rounded-md text-xs font-semibold tracking-wide transition-colors flex items-center space-x-1.5 ${
             subTab === 'commits'
-              ? 'bg-[#1e1e1e] text-white border border-[#333333]'
-              : 'text-zinc-400 hover:text-white hover:bg-[#121212]'
+              ? 'bg-[#bfdbfe]/10 text-[#bfdbfe] border border-[#bfdbfe]/40 shadow-sm'
+              : 'text-zinc-400 hover:text-[#bfdbfe] hover:bg-[#bfdbfe]/5'
           }`}
         >
           <GitCommit className="w-3.5 h-3.5" />
@@ -389,8 +389,8 @@ export default function TraceabilityView() {
           onClick={() => setSubTab('branches')}
           className={`px-3.5 py-1.5 rounded-md text-xs font-semibold tracking-wide transition-colors flex items-center space-x-1.5 ${
             subTab === 'branches'
-              ? 'bg-[#1e1e1e] text-white border border-[#333333]'
-              : 'text-zinc-400 hover:text-white hover:bg-[#121212]'
+              ? 'bg-[#ddd6fe]/10 text-[#ddd6fe] border border-[#ddd6fe]/40 shadow-sm'
+              : 'text-zinc-400 hover:text-[#ddd6fe] hover:bg-[#ddd6fe]/5'
           }`}
         >
           <GitBranch className="w-3.5 h-3.5" />
@@ -400,8 +400,8 @@ export default function TraceabilityView() {
           onClick={() => setSubTab('pulls')}
           className={`px-3.5 py-1.5 rounded-md text-xs font-semibold tracking-wide transition-colors flex items-center space-x-1.5 ${
             subTab === 'pulls'
-              ? 'bg-[#1e1e1e] text-white border border-[#333333]'
-              : 'text-zinc-400 hover:text-white hover:bg-[#121212]'
+              ? 'bg-[#fed7aa]/10 text-[#fed7aa] border border-[#fed7aa]/40 shadow-sm'
+              : 'text-zinc-400 hover:text-[#fed7aa] hover:bg-[#fed7aa]/5'
           }`}
         >
           <GitPullRequest className="w-3.5 h-3.5" />
@@ -418,53 +418,53 @@ export default function TraceabilityView() {
               Core Traceability Chain
             </h3>
 
-            <div className="flex items-center justify-between p-4 rounded-xl bg-[#121212] border border-[#202020] overflow-x-auto">
-              <div className="flex flex-col items-center p-3 rounded-lg bg-[#181818] border border-[#282828] w-44 text-center shrink-0">
-                <div className="w-10 h-10 rounded-full bg-[#222222] flex items-center justify-center mb-2 border border-[#333333]">
-                  <FileText className="w-5 h-5 text-zinc-200" />
+            <div className="flex items-center justify-between p-4 rounded-xl bg-[#0e0e0e] border border-[#202020] overflow-x-auto">
+              <div className="flex flex-col items-center p-3.5 rounded-xl bg-[#bfdbfe]/5 border border-[#bfdbfe]/30 w-44 text-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[#bfdbfe]/10 flex items-center justify-center mb-2 border border-[#bfdbfe]/40">
+                  <FileText className="w-5 h-5 text-[#bfdbfe]" />
                 </div>
-                <span className="text-sm font-bold text-white">1. Requirement</span>
-                <span className="text-xs text-zinc-400 mt-0.5">PRD Spec Verified</span>
+                <span className="text-sm font-bold text-[#bfdbfe]">1. Requirement</span>
+                <span className="text-xs text-zinc-400 mt-0.5 font-mono">PRD Spec Verified</span>
               </div>
 
               <ArrowRight className="w-5 h-5 text-zinc-600 shrink-0 mx-2" />
 
-              <div className="flex flex-col items-center p-3 rounded-lg bg-[#181818] border border-[#282828] w-44 text-center shrink-0">
-                <div className="w-10 h-10 rounded-full bg-[#222222] flex items-center justify-center mb-2 border border-[#333333]">
-                  <Network className="w-5 h-5 text-zinc-200" />
+              <div className="flex flex-col items-center p-3.5 rounded-xl bg-[#ddd6fe]/5 border border-[#ddd6fe]/30 w-44 text-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[#ddd6fe]/10 flex items-center justify-center mb-2 border border-[#ddd6fe]/40">
+                  <Network className="w-5 h-5 text-[#ddd6fe]" />
                 </div>
-                <span className="text-sm font-bold text-white">2. Architecture</span>
-                <span className="text-xs text-zinc-400 mt-0.5">Approved Baseline</span>
+                <span className="text-sm font-bold text-[#ddd6fe]">2. Architecture</span>
+                <span className="text-xs text-zinc-400 mt-0.5 font-mono">Approved Baseline</span>
               </div>
 
               <ArrowRight className="w-5 h-5 text-zinc-600 shrink-0 mx-2" />
 
-              <div className="flex flex-col items-center p-3 rounded-lg bg-[#181818] border border-[#282828] w-44 text-center shrink-0">
-                <div className="w-10 h-10 rounded-full bg-[#222222] flex items-center justify-center mb-2 border border-[#333333]">
-                  <Code2 className="w-5 h-5 text-zinc-200" />
+              <div className="flex flex-col items-center p-3.5 rounded-xl bg-[#a7f3d0]/5 border border-[#a7f3d0]/30 w-44 text-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[#a7f3d0]/10 flex items-center justify-center mb-2 border border-[#a7f3d0]/40">
+                  <Code2 className="w-5 h-5 text-[#a7f3d0]" />
                 </div>
-                <span className="text-sm font-bold text-white">3. Implementation</span>
-                <span className="text-xs text-zinc-400 mt-0.5">Anchored Code</span>
+                <span className="text-sm font-bold text-[#a7f3d0]">3. Implementation</span>
+                <span className="text-xs text-zinc-400 mt-0.5 font-mono">Anchored Code</span>
               </div>
 
               <ArrowRight className="w-5 h-5 text-zinc-600 shrink-0 mx-2" />
 
-              <div className="flex flex-col items-center p-3 rounded-lg bg-[#181818] border border-[#282828] w-44 text-center shrink-0">
-                <div className="w-10 h-10 rounded-full bg-[#222222] flex items-center justify-center mb-2 border border-[#333333]">
-                  <MessageSquare className="w-5 h-5 text-zinc-200" />
+              <div className="flex flex-col items-center p-3.5 rounded-xl bg-[#fecaca]/5 border border-[#fecaca]/30 w-44 text-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[#fecaca]/10 flex items-center justify-center mb-2 border border-[#fecaca]/40">
+                  <MessageSquare className="w-5 h-5 text-[#fecaca]" />
                 </div>
-                <span className="text-sm font-bold text-white">4. Review Gate</span>
-                <span className="text-xs text-zinc-400 mt-0.5">Concerns Verified</span>
+                <span className="text-sm font-bold text-[#fecaca]">4. Review Gate</span>
+                <span className="text-xs text-zinc-400 mt-0.5 font-mono">Concerns Verified</span>
               </div>
 
               <ArrowRight className="w-5 h-5 text-zinc-600 shrink-0 mx-2" />
 
-              <div className="flex flex-col items-center p-3 rounded-lg bg-[#181818] border border-[#282828] w-44 text-center shrink-0">
-                <div className="w-10 h-10 rounded-full bg-[#222222] flex items-center justify-center mb-2 border border-[#333333]">
-                  <GitCommit className="w-5 h-5 text-zinc-200" />
+              <div className="flex flex-col items-center p-3.5 rounded-xl bg-[#fed7aa]/5 border border-[#fed7aa]/30 w-44 text-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[#fed7aa]/10 flex items-center justify-center mb-2 border border-[#fed7aa]/40">
+                  <GitCommit className="w-5 h-5 text-[#fed7aa]" />
                 </div>
-                <span className="text-sm font-bold text-white">5. Git Commit</span>
-                <span className="text-xs text-zinc-400 mt-0.5">Merged to Main</span>
+                <span className="text-sm font-bold text-[#fed7aa]">5. Git Commit</span>
+                <span className="text-xs text-zinc-400 mt-0.5 font-mono">Merged to Main</span>
               </div>
             </div>
           </div>
@@ -678,7 +678,7 @@ export default function TraceabilityView() {
       {/* ─── MODAL: CONNECT REPOSITORY ─────────────────────────────────────── */}
       {isConnectModalOpen && (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
-          <div className="bg-[#0e0e0e] border border-zinc-800 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl font-inconsolata">
+          <div className="bg-[#0e0e0e] border border-zinc-800 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-2">
                 <GithubIcon className="w-5 h-5 text-white" />
@@ -782,7 +782,7 @@ export default function TraceabilityView() {
       {/* ─── MODAL: CREATE PULL REQUEST ───────────────────────────────────── */}
       {isPrModalOpen && (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
-          <div className="bg-[#0e0e0e] border border-zinc-800 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl font-inconsolata">
+          <div className="bg-[#0e0e0e] border border-zinc-800 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-2">
                 <GitPullRequest className="w-5 h-5 text-white" />
@@ -877,7 +877,7 @@ export default function TraceabilityView() {
       {/* ─── MODAL: COMMIT DETAILS (OPEN IN FRIDAY) ─────────────────────────── */}
       {isCommitModalOpen && selectedCommit && (
         <div className="fixed inset-0 bg-black/85 flex items-center justify-center p-4 z-50">
-          <div className="bg-[#0b0b0b] border border-zinc-800 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl font-inconsolata overflow-hidden">
+          <div className="bg-[#0b0b0b] border border-zinc-800 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
             {/* Modal Header */}
             <div className="p-5 border-b border-[#1c1c1c] flex items-center justify-between bg-[#101010]">
               <div className="flex items-center space-x-2.5 min-w-0">
@@ -1025,7 +1025,7 @@ export default function TraceabilityView() {
       {/* ─── MODAL: PULL REQUEST DETAILS (OPEN IN FRIDAY) ───────────────────── */}
       {isPrDetailModalOpen && selectedPr && (
         <div className="fixed inset-0 bg-black/85 flex items-center justify-center p-4 z-50">
-          <div className="bg-[#0b0b0b] border border-zinc-800 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl font-inconsolata overflow-hidden">
+          <div className="bg-[#0b0b0b] border border-zinc-800 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
             {/* Modal Header */}
             <div className="p-5 border-b border-[#1c1c1c] flex items-center justify-between bg-[#101010]">
               <div className="flex items-center space-x-2.5 min-w-0">

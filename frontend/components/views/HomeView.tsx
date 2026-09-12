@@ -197,7 +197,7 @@ export default function HomeView() {
   });
 
   return (
-    <div className="flex-1 flex h-full overflow-hidden bg-[#000000] select-none font-inconsolata">
+    <div className="flex-1 flex h-full overflow-hidden bg-[#000000] select-none">
       {/* ─── SECTION 2: 1:1 ACTIVE CHAT MENU (Resizable) ────────────────────── */}
       <div
         style={{ width: `${dmWidth}px` }}
@@ -428,11 +428,13 @@ export default function HomeView() {
 
                 <div className="h-4 w-[1px] bg-[#222222]" />
 
-                <div className="flex items-center space-x-1 text-xs font-semibold">
+                <div className="flex items-center space-x-1.5 text-xs font-semibold">
                   <button
                     onClick={() => setFriendsTab('online')}
                     className={`px-3 py-1.5 rounded-md transition-colors ${
-                      friendsTab === 'online' ? 'bg-[#1e1e1e] text-white' : 'text-neutral-400 hover:text-white'
+                      friendsTab === 'online'
+                        ? 'bg-[#a7f3d0]/10 text-[#a7f3d0] border border-[#a7f3d0]/40'
+                        : 'text-neutral-400 hover:text-[#a7f3d0] hover:bg-[#a7f3d0]/5'
                     }`}
                   >
                     Online
@@ -440,7 +442,9 @@ export default function HomeView() {
                   <button
                     onClick={() => setFriendsTab('all')}
                     className={`px-3 py-1.5 rounded-md transition-colors ${
-                      friendsTab === 'all' ? 'bg-[#1e1e1e] text-white' : 'text-neutral-400 hover:text-white'
+                      friendsTab === 'all'
+                        ? 'bg-[#bfdbfe]/10 text-[#bfdbfe] border border-[#bfdbfe]/40'
+                        : 'text-neutral-400 hover:text-[#bfdbfe] hover:bg-[#bfdbfe]/5'
                     }`}
                   >
                     All ({crew.length})
@@ -449,8 +453,8 @@ export default function HomeView() {
                     onClick={() => setFriendsTab('add_friend')}
                     className={`px-3 py-1.5 rounded-md transition-colors ${
                       friendsTab === 'add_friend'
-                        ? 'bg-zinc-800 text-white'
-                        : 'bg-[#181818] text-white border border-[#2c2c2c] hover:bg-[#222222]'
+                        ? 'bg-[#ddd6fe]/15 text-[#ddd6fe] border border-[#ddd6fe]/50'
+                        : 'bg-[#ddd6fe]/10 text-[#ddd6fe] border border-[#ddd6fe]/30 hover:bg-[#ddd6fe]/20'
                     }`}
                   >
                     + Add Crewmates

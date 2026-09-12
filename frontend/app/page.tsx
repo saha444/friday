@@ -93,7 +93,7 @@ export default function LandingPage() {
 
   return (
     <div
-      className={`relative min-h-screen w-full font-inconsolata overflow-x-hidden flex flex-col justify-between select-none transition-colors duration-500 ${
+      className={`relative min-h-screen w-full font-sans overflow-x-hidden flex flex-col justify-between select-none transition-colors duration-500 ${
         isDark ? 'bg-[#030307] text-white' : 'bg-[#FAF9FF] text-[#09090D]'
       }`}
     >
@@ -284,7 +284,7 @@ export default function LandingPage() {
             baseRotation={3}
             blurStrength={4}
             containerClassName="text-left my-0"
-            textClassName={`text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-black font-inconsolata tracking-tight ${
+            textClassName={`text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold tracking-tight ${
               isDark ? 'text-white' : 'text-[#09090D]'
             }`}
           >

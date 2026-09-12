@@ -26,21 +26,22 @@ export default function BandTopBar() {
 
   const { isConnected } = useRealtimeCollaboration();
 
-  const tabLabels: Record<string, string> = {
-    overview: 'PRODUCT OVERVIEW',
-    prd: 'PRODUCT REQUIREMENTS',
-    stage: 'STAGE CANVAS',
-    architecture: 'ARCHITECTURE',
-    decisions: 'DECISION LOGS',
-    code: activeFilePath ? activeFilePath.split('/').pop() || 'CODE EDITOR' : 'CODE EDITOR',
-    tasks: 'TASKLIST',
-    traceability: 'GIT & TRACEABILITY',
+  const tabStyles: Record<string, { label: string; badge: string }> = {
+    overview: { label: 'PRODUCT OVERVIEW', badge: 'bg-[#a7f3d0]/10 text-[#a7f3d0] border-[#a7f3d0]/30' },
+    prd: { label: 'PRODUCT REQUIREMENTS', badge: 'bg-[#bfdbfe]/10 text-[#bfdbfe] border-[#bfdbfe]/30' },
+    stage: { label: 'STAGE CANVAS', badge: 'bg-[#fbcfe8]/10 text-[#fbcfe8] border-[#fbcfe8]/30' },
+    architecture: { label: 'ARCHITECTURE', badge: 'bg-[#ddd6fe]/10 text-[#ddd6fe] border-[#ddd6fe]/30' },
+    decisions: { label: 'DECISION LOGS', badge: 'bg-[#fef08a]/10 text-[#fef08a] border-[#fef08a]/30' },
+    code: { label: activeFilePath ? activeFilePath.split('/').pop() || 'CODE EDITOR' : 'CODE EDITOR', badge: 'bg-[#cbd5e1]/10 text-[#cbd5e1] border-[#cbd5e1]/30' },
+    tasks: { label: 'TASKLIST', badge: 'bg-[#fed7aa]/10 text-[#fed7aa] border-[#fed7aa]/30' },
+    traceability: { label: 'GIT & TRACEABILITY', badge: 'bg-[#99f6e4]/10 text-[#99f6e4] border-[#99f6e4]/30' },
   };
 
   const clientPortalUrl = activeBand?.slug ? `/client/${activeBand.slug}` : '/client/friday-core';
+  const currentTab = tabStyles[activeTab] || { label: activeTab, badge: 'bg-zinc-800 text-zinc-300 border-zinc-700' };
 
   return (
-    <header className="h-11 border-b border-[#1a1a1a] bg-[#000000] px-3.5 flex items-center justify-between select-none z-20 shrink-0 font-inconsolata">
+    <header className="h-11 border-b border-[#1a1a1a] bg-[#000000] px-3.5 flex items-center justify-between select-none z-20 shrink-0">
       {/* Left: Breadcrumbs & Explorer Toggle */}
       <div className="flex items-center space-x-2">
         <button
@@ -55,7 +56,9 @@ export default function BandTopBar() {
         <div className="flex items-center space-x-2 text-sm text-zinc-400">
           <span className="text-zinc-200 font-semibold">{activeBand?.name || 'Workspace'}</span>
           <ChevronRight className="w-3.5 h-3.5 text-zinc-600" />
-          <span className="text-zinc-300 font-medium">{tabLabels[activeTab] || activeTab}</span>
+          <span className={`text-xs px-2 py-0.5 rounded-md font-semibold border ${currentTab.badge}`}>
+            {currentTab.label}
+          </span>
         </div>
       </div>
 

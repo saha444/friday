@@ -3,9 +3,12 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Body,
   Param,
   Query,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import type { User } from '@prisma/client';
 import { DiscussionStatus } from '@prisma/client';
@@ -22,8 +25,9 @@ export class DiscussionsController {
     @Param('bandId') bandId: string,
     @Query('filePath') filePath?: string,
     @Query('status') status?: DiscussionStatus,
+    @Query('search') search?: string,
   ) {
-    return this.discussionsService.getBandDiscussions(bandId, filePath, status);
+    return this.discussionsService.getBandDiscussions(bandId, filePath, status, search);
   }
 
   @Get(':discussionId')
@@ -59,5 +63,16 @@ export class DiscussionsController {
     @Body() dto: UpdateDiscussionStatusDto,
   ) {
     return this.discussionsService.updateStatus(discussionId, user.id, dto);
+  }
+
+  /** Delete an anchored discussion (Band creator / Crew Lead only). */
+  @Delete(':discussionId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async deleteDiscussion(
+    @Param('bandId') bandId: string,
+    @Param('discussionId') discussionId: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.discussionsService.deleteDiscussion(bandId, user.id, discussionId);
   }
 }

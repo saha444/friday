@@ -209,7 +209,7 @@ export default function TasksView() {
   ];
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#000000] overflow-hidden select-none font-inconsolata">
+    <div className="flex-1 flex flex-col h-full bg-[#000000] overflow-hidden select-none">
       {/* Top Toolbar */}
       <div className="h-12 border-b border-[#1a1a1a] px-4 flex items-center justify-between bg-[#0a0a0a] shrink-0">
         <div className="flex items-center space-x-3">
@@ -219,33 +219,33 @@ export default function TasksView() {
           </div>
 
           {/* Sub-tab Pill Switcher */}
-          <div className="flex items-center bg-[#141414] p-1 rounded-lg border border-[#222222]">
+          <div className="flex items-center bg-[#101010] p-1 rounded-lg border border-[#222222] space-x-1">
             <button
               onClick={() => setActiveSubTab('kanban')}
-              className={`px-3 py-1 rounded text-xs font-semibold transition-all ${
+              className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
                 activeSubTab === 'kanban'
-                  ? 'bg-[#242424] text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-white'
+                  ? 'bg-[#fed7aa]/15 text-[#ffedd5] border border-[#fed7aa]/40 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
               }`}
             >
               Kanban
             </button>
             <button
               onClick={() => setActiveSubTab('milestones')}
-              className={`px-3 py-1 rounded text-xs font-semibold transition-all ${
+              className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
                 activeSubTab === 'milestones'
-                  ? 'bg-[#242424] text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-white'
+                  ? 'bg-[#a7f3d0]/15 text-[#d1fae5] border border-[#a7f3d0]/40 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
               }`}
             >
               Milestones ({milestones.length})
             </button>
             <button
               onClick={() => setActiveSubTab('coverage')}
-              className={`px-3 py-1 rounded text-xs font-semibold transition-all ${
+              className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
                 activeSubTab === 'coverage'
-                  ? 'bg-[#242424] text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-white'
+                  ? 'bg-[#ddd6fe]/15 text-[#ede9fe] border border-[#ddd6fe]/40 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
               }`}
             >
               Coverage Matrix
@@ -256,23 +256,23 @@ export default function TasksView() {
         <div className="flex items-center space-x-2">
           <button
             onClick={() => setIsMilestoneModalOpen(true)}
-            className="px-3 py-1.5 rounded-md bg-[#181818] border border-[#262626] hover:bg-[#222222] text-zinc-200 text-xs font-semibold flex items-center space-x-1.5 transition-colors"
+            className="px-3 py-1.5 rounded-md bg-[#a7f3d0]/10 hover:bg-[#a7f3d0]/20 text-[#d1fae5] border border-[#a7f3d0]/30 text-xs font-semibold flex items-center space-x-1.5 transition-colors"
           >
-            <Target className="w-3.5 h-3.5 text-zinc-400" />
+            <Target className="w-3.5 h-3.5 text-[#a7f3d0]" />
             <span>New Milestone</span>
           </button>
           <button
             onClick={() => setIsConcernModalOpen(true)}
-            className="px-3 py-1.5 rounded-md bg-[#181818] border border-[#262626] hover:bg-[#222222] text-zinc-200 text-xs font-semibold flex items-center space-x-1.5 transition-colors"
+            className="px-3 py-1.5 rounded-md bg-[#fecaca]/10 hover:bg-[#fecaca]/20 text-[#fee2e2] border border-[#fecaca]/30 text-xs font-semibold flex items-center space-x-1.5 transition-colors"
           >
-            <AlertOctagon className="w-3.5 h-3.5 text-zinc-400" />
+            <AlertOctagon className="w-3.5 h-3.5 text-[#fecaca]" />
             <span>Raise Concern</span>
           </button>
           <button
             onClick={() => setIsTaskModalOpen(true)}
-            className="px-3 py-1.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-white shadow-sm flex items-center space-x-1.5 transition-colors"
+            className="px-3.5 py-1.5 rounded-md bg-[#fed7aa]/15 hover:bg-[#fed7aa]/25 text-[#ffedd5] border border-[#fed7aa]/40 text-xs font-semibold shadow-sm flex items-center space-x-1.5 transition-colors"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5 text-[#fed7aa]" />
             <span>New Task</span>
           </button>
         </div>

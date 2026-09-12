@@ -16,7 +16,7 @@ import { UpdateBandDto } from './dto/update-band.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { BandMemberRole } from '@prisma/client';
 import { IsEnum } from 'class-validator';
-import { IsString } from 'class-validator';
+import { IsString, Matches } from 'class-validator';
 
 class JoinBandDto {
   @IsString()
@@ -26,6 +26,14 @@ class JoinBandDto {
 class UpdateMemberRoleDto {
   @IsEnum(BandMemberRole)
   role!: BandMemberRole;
+}
+
+class UpdateSignatureColorDto {
+  @IsString()
+  @Matches(/^#[0-9a-fA-F]{6}$/, {
+    message: 'color must be a 6-digit hex color, e.g. #9775fa',
+  })
+  color!: string;
 }
 
 @Controller('bands')
@@ -83,6 +91,20 @@ export class BandsController {
     return this.bandsService.updateMemberRole(bandId, userId, targetUserId, dto.role);
   }
 
+  /**
+   * Update a member's signature color.
+   * A member may change their own color; Band Admins may change any member's.
+   */
+  @Patch(':bandId/members/:targetUserId/signature-color')
+  updateSignatureColor(
+    @Param('bandId') bandId: string,
+    @Param('targetUserId') targetUserId: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto: UpdateSignatureColorDto,
+  ) {
+    return this.bandsService.updateSignatureColor(bandId, userId, targetUserId, dto.color);
+  }
+
   /** Remove member from Band (Admin only) */
   @Delete(':bandId/members/:targetUserId')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -98,5 +120,12 @@ export class BandsController {
   @Post(':bandId/join-code/regenerate')
   regenerateJoinCode(@Param('bandId') bandId: string, @CurrentUser('id') userId: string) {
     return this.bandsService.regenerateJoinCode(bandId, userId);
+  }
+
+  /** Delete Band and all associated resources (Admin only) */
+  @Delete(':bandId')
+  @HttpCode(HttpStatus.OK)
+  deleteBand(@Param('bandId') bandId: string, @CurrentUser('id') userId: string) {
+    return this.bandsService.deleteBand(bandId, userId);
   }
 }

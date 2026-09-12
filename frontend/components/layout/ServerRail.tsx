@@ -6,6 +6,8 @@ import {
   Plus,
   KeyRound,
   User as UserIcon,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
@@ -19,6 +21,7 @@ export default function ServerRail() {
     setActiveBand,
     isHomeView,
     setIsHomeView,
+    setActiveTab,
   } = useWorkspaceStore();
 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -32,6 +35,34 @@ export default function ServerRail() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Band Deletion state
+  const [bandToDelete, setBandToDelete] = useState<any | null>(null);
+  const [isDeletingBand, setIsDeletingBand] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function handleDeleteBand(bandId: string) {
+    setIsDeletingBand(true);
+    setDeleteError(null);
+    try {
+      await api.delete(`/bands/${bandId}`);
+      const updated = bands.filter((b) => b.id !== bandId);
+      setBands(updated);
+      setBandToDelete(null);
+
+      if (activeBand?.id === bandId) {
+        if (updated.length > 0) {
+          setActiveBand(updated[0]);
+        } else {
+          setIsHomeView(true);
+        }
+      }
+    } catch (err: any) {
+      setDeleteError(err.message || 'Failed to delete band');
+    } finally {
+      setIsDeletingBand(false);
+    }
+  }
+
   async function handleCreateBand(e: React.FormEvent) {
     e.preventDefault();
     if (!newBandName.trim()) return;
@@ -44,6 +75,7 @@ export default function ServerRail() {
       });
       setBands([...bands, band]);
       setActiveBand(band);
+      setActiveTab('prd');
       setIsHomeView(false);
       setIsCreateModalOpen(false);
       setNewBandName('');
@@ -79,7 +111,7 @@ export default function ServerRail() {
     <>
       <nav
         aria-label="Servers"
-        className="w-[68px] bg-[#000000] border-r border-[#1a1a1a] flex flex-col items-center py-3 shrink-0 select-none z-40 h-full overflow-hidden font-inconsolata"
+        className="w-[68px] bg-[#000000] border-r border-[#1a1a1a] flex flex-col items-center py-3 shrink-0 select-none z-40 h-full overflow-hidden"
       >
         {/* Direct Messages & Home Icon */}
         <div
@@ -158,10 +190,24 @@ export default function ServerRail() {
                   {initials}
                 </button>
 
-                {/* Tooltip */}
-                <div className="absolute left-[76px] px-3 py-1.5 rounded-md bg-[#141414] text-white text-[13px] font-semibold whitespace-nowrap shadow-2xl border border-[#2a2a2a] opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
-                  <p className="font-bold">{b.name}</p>
-                  <p className="text-xs text-neutral-400 font-mono font-normal">Join Code: {b.joinCode}</p>
+                {/* Tooltip & Actions */}
+                <div className="absolute left-[76px] px-3 py-2 rounded-xl bg-[#141414] text-white text-[13px] font-semibold whitespace-nowrap shadow-2xl border border-[#2a2a2a] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity z-50 flex items-center space-x-3">
+                  <div>
+                    <p className="font-bold text-white">{b.name}</p>
+                    <p className="text-xs text-neutral-400 font-mono font-normal">Join Code: {b.joinCode}</p>
+                  </div>
+                  {b.slug !== 'friday-core' && b.name.toLowerCase() !== 'friday core' && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setBandToDelete(b);
+                      }}
+                      className="p-1 rounded-md text-zinc-500 hover:text-rose-400 hover:bg-rose-950/40 transition-colors"
+                      title="Delete this Band"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -326,6 +372,56 @@ export default function ServerRail() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Band Confirmation Modal */}
+      {bandToDelete && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 select-none">
+          <div className="bg-[#0e0e0e] border border-[#2c2c2c] rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-fade-in">
+            <div className="flex items-center space-x-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-white">Delete Band</h3>
+                <p className="text-xs text-zinc-400">This action cannot be undone.</p>
+              </div>
+            </div>
+
+            <p className="text-sm text-zinc-300 leading-relaxed">
+              Are you sure you want to permanently delete <strong className="text-white">{bandToDelete.name}</strong>? All associated PRDs, requirements, stage canvases, tasks, and discussions will be removed.
+            </p>
+
+            {deleteError && (
+              <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-800 text-xs text-rose-300">
+                {deleteError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end space-x-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setBandToDelete(null);
+                  setDeleteError(null);
+                }}
+                disabled={isDeletingBand}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white border border-[#222222] hover:bg-[#181818] transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteBand(bandToDelete.id)}
+                disabled={isDeletingBand}
+                className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-all shadow-md flex items-center space-x-1.5 disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isDeletingBand ? 'Deleting...' : 'Delete Band'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

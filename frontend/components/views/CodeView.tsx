@@ -1,20 +1,25 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import Editor from '@monaco-editor/react';
+import Editor, { type OnMount } from '@monaco-editor/react';
 import {
   MessageSquarePlus,
+  MessageSquare,
   Sparkles,
   ShieldCheck,
   GitCommit,
   GitPullRequest,
   FileCode,
   X,
+  Search,
+  Send,
+  Trash2,
   RefreshCw,
   ArrowRight,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
+import { signatureColorFor } from '../../lib/signature-colors';
 
 function detectLanguage(filePath: string): string {
   if (filePath.endsWith('.ts') || filePath.endsWith('.tsx')) return 'typescript';
@@ -111,6 +116,7 @@ export default function CodeView() {
     setActiveFilePath,
     inspectionContext,
     setInspectionContext,
+    user,
   } = useWorkspaceStore();
 
   const selectedFile =
@@ -125,6 +131,103 @@ export default function CodeView() {
   const [isLoadingFile, setIsLoadingFile] = useState(false);
   const [viewMode, setViewMode] = useState<'diff' | 'code'>('diff');
   const [discussions, setDiscussions] = useState<any[]>([]);
+
+  // Monaco editor instance + live selection (for selection-based anchoring)
+  const editorRef = useRef<any>(null);
+  const selectionRef = useRef<{ startLine: number; endLine: number; text: string } | null>(null);
+
+  const handleEditorMount: OnMount = (editor) => {
+    editorRef.current = editor;
+    editor.onDidChangeCursorSelection(() => {
+      const sel = editor.getSelection();
+      const model = editor.getModel();
+      if (sel && !sel.isEmpty() && model) {
+        selectionRef.current = {
+          startLine: sel.startLineNumber,
+          endLine: sel.endLineNumber,
+          text: model.getValueInRange(sel),
+        };
+      } else {
+        selectionRef.current = null;
+      }
+    });
+  };
+
+  /** Scroll the editor to a discussion's anchored lines and select them. */
+  function jumpToLines(start: number, end: number) {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.revealLineInCenter(start);
+    editor.setSelection({
+      startLineNumber: start,
+      startColumn: 1,
+      endLineNumber: end,
+      endColumn: Number.MAX_SAFE_INTEGER,
+    });
+    editor.focus();
+  }
+
+  // Discussion thread chat window
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [thread, setThread] = useState<any | null>(null);
+  const [threadLoading, setThreadLoading] = useState(false);
+  const [replyInput, setReplyInput] = useState('');
+  const [isSendingReply, setIsSendingReply] = useState(false);
+  const threadScrollRef = useRef<HTMLDivElement>(null);
+
+  // Chat search across anchored discussions + their replies
+  const [searchInput, setSearchInput] = useState('');
+  const [activeSearch, setActiveSearch] = useState('');
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function handleSearchChange(value: string) {
+    setSearchInput(value);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = setTimeout(() => setActiveSearch(value.trim()), 300);
+  }
+
+  // Band role of the current user — only the creator/Crew Lead (ADMIN) may
+  // delete anchored discussions.
+  const [myBandRole, setMyBandRole] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!activeBand || !user) {
+      setMyBandRole(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .get(`/bands/${activeBand.id}/members`)
+      .then((res: any[]) => {
+        if (cancelled) return;
+        const me = (res || []).find((m) => m.user?.id === user.id);
+        setMyBandRole(me?.role || null);
+      })
+      .catch(() => {
+        if (!cancelled) setMyBandRole(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBand, user]);
+
+  const canDeleteDiscussions = myBandRole === 'ADMIN';
+
+  async function handleDeleteDiscussion(d: any) {
+    if (!activeBand) return;
+    const replyCount = d._count?.replies ?? 0;
+    const ok = window.confirm(
+      `Delete the anchored discussion “${d.title}”${replyCount ? ` and its ${replyCount} repl${replyCount === 1 ? 'y' : 'ies'}` : ''}? This cannot be undone.`,
+    );
+    if (!ok) return;
+    try {
+      await api.delete(`/bands/${activeBand.id}/discussions/${d.id}`);
+      setDiscussions((prev) => prev.filter((x) => x.id !== d.id));
+      if (activeThreadId === d.id) closeThread();
+    } catch (err: any) {
+      alert(`Could not delete discussion: ${err.message}`);
+    }
+  }
 
   const activeFileDiff = inspectionContext?.files?.find((f) => f.filename === selectedFile)?.patch;
 
@@ -212,22 +315,107 @@ export default function CodeView() {
 
   useEffect(() => {
     if (!activeBand) return;
-    loadDiscussions();
-  }, [activeBand, selectedFile]);
+    loadDiscussions(activeSearch);
+  }, [activeBand, selectedFile, activeSearch]);
 
-  async function loadDiscussions() {
+  async function loadDiscussions(search?: string) {
     if (!activeBand) return;
     try {
-      const data = await api.get(`/bands/${activeBand.id}/discussions?filePath=${encodeURIComponent(selectedFile)}`);
+      const params = new URLSearchParams({ filePath: selectedFile });
+      if (search) params.set('search', search);
+      const data = await api.get(`/bands/${activeBand.id}/discussions?${params.toString()}`);
       setDiscussions(data || []);
     } catch (err) {
       console.error('Failed to load discussions', err);
     }
   }
 
+  /**
+   * Opens the "Anchor Code Discussion" modal. Prefills the snippet and line
+   * range from the current Monaco selection when one exists; otherwise
+   * defaults to the first 10 lines of the file.
+   */
+  function openDiscussionModal() {
+    const selection = selectionRef.current;
+    if (selection && selection.text.trim()) {
+      setDiscussionSnippet(selection.text);
+      setStartLine(selection.startLine);
+      setEndLine(selection.endLine);
+    } else {
+      const lines = fileContent.split('\n');
+      const count = Math.min(10, Math.max(lines.length, 1));
+      setDiscussionSnippet(lines.slice(0, count).join('\n'));
+      setStartLine(1);
+      setEndLine(count);
+    }
+    setIsDiscussionModalOpen(true);
+  }
+
+  async function openThread(discussion: any) {
+    if (!activeBand) return;
+    setActiveThreadId(discussion.id);
+    setThread(discussion);
+    setThreadLoading(true);
+    setReplyInput('');
+    try {
+      const full = await api.get(`/bands/${activeBand.id}/discussions/${discussion.id}`);
+      setThread(full);
+    } catch (err) {
+      console.error('Failed to load discussion thread', err);
+    } finally {
+      setThreadLoading(false);
+    }
+  }
+
+  function closeThread() {
+    setActiveThreadId(null);
+    setThread(null);
+    setReplyInput('');
+  }
+
+  // Keep the open thread scrolled to the latest message
+  useEffect(() => {
+    if (activeThreadId && !threadLoading) {
+      requestAnimationFrame(() => {
+        threadScrollRef.current?.scrollTo({ top: threadScrollRef.current.scrollHeight });
+      });
+    }
+  }, [activeThreadId, threadLoading, thread?.replies?.length]);
+
+  async function handleSendReply(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeBand || !activeThreadId || !replyInput.trim() || isSendingReply) return;
+    setIsSendingReply(true);
+    try {
+      const reply = await api.post(`/bands/${activeBand.id}/discussions/${activeThreadId}/replies`, {
+        content: replyInput.trim(),
+      });
+      setThread((prev: any) => (prev ? { ...prev, replies: [...(prev.replies || []), reply] } : prev));
+      setReplyInput('');
+      setDiscussions((prev) =>
+        prev.map((d) =>
+          d.id === activeThreadId
+            ? { ...d, _count: { ...d._count, replies: (d._count?.replies || 0) + 1 } }
+            : d,
+        ),
+      );
+      requestAnimationFrame(() => {
+        threadScrollRef.current?.scrollTo({ top: threadScrollRef.current.scrollHeight, behavior: 'smooth' });
+      });
+    } catch (err: any) {
+      alert(`Reply error: ${err.message}`);
+    } finally {
+      setIsSendingReply(false);
+    }
+  }
+
   async function handleCreateDiscussion(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBand || !discussionTitle.trim()) return;
+    if (!Number.isFinite(startLine) || !Number.isFinite(endLine) || startLine < 1 || endLine < startLine) {
+      alert('Line range is invalid: start line must be at least 1 and end line must be ≥ start line.');
+      return;
+    }
 
     try {
       const created = await api.post(`/bands/${activeBand.id}/discussions`, {
@@ -293,7 +481,7 @@ function renderUnifiedDiff(patch: string) {
 }
 
   return (
-    <div className="flex-1 flex h-full bg-[#000000] overflow-hidden select-none font-inconsolata">
+    <div className="flex-1 flex h-full bg-[#000000] overflow-hidden select-none">
       {/* Monaco Editor Container */}
       <div className="flex-1 flex flex-col min-w-0 bg-[#000000]">
         {/* Inspection Banner (if inspecting commit or PR) */}
@@ -380,29 +568,27 @@ function renderUnifiedDiff(patch: string) {
 
           <div className="flex items-center space-x-2">
             <button
-              onClick={() => {
-                setDiscussionSnippet(fileContent.split('\n').slice(0, 10).join('\n'));
-                setIsDiscussionModalOpen(true);
-              }}
-              className="px-3 py-1 rounded bg-[#181818] hover:bg-[#222222] border border-[#2c2c2c] text-xs font-semibold text-zinc-200 flex items-center space-x-1.5 transition-colors"
+              onClick={openDiscussionModal}
+              className="px-3 py-1 rounded-md bg-[#bfdbfe]/10 hover:bg-[#bfdbfe]/20 border border-[#bfdbfe]/30 text-xs font-semibold text-[#bfdbfe] flex items-center space-x-1.5 transition-colors"
+              title="Anchor a discussion on the selected lines (select code first, or lines 1–10 by default)"
             >
-              <MessageSquarePlus className="w-3.5 h-3.5 text-zinc-400" />
+              <MessageSquarePlus className="w-3.5 h-3.5 text-[#bfdbfe]" />
               <span>Discuss Code</span>
             </button>
 
             <button
               onClick={handleExplainCode}
               disabled={isExplaining}
-              className="px-3 py-1 rounded bg-[#181818] border border-[#2c2c2c] hover:bg-[#222222] text-xs font-semibold text-zinc-200 flex items-center space-x-1.5 transition-colors"
+              className="px-3 py-1 rounded-md bg-[#ddd6fe]/10 hover:bg-[#ddd6fe]/20 border border-[#ddd6fe]/30 text-xs font-semibold text-[#ddd6fe] flex items-center space-x-1.5 transition-colors"
             >
-              <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
+              <Sparkles className="w-3.5 h-3.5 text-[#ddd6fe]" />
               <span>{isExplaining ? 'Thinking...' : 'AI Explain'}</span>
             </button>
           </div>
         </div>
 
         {/* Editor or Diff View */}
-        <div className="flex-1 relative bg-[#000000] overflow-hidden">
+        <div className="flex-1 relative bg-[#000000] overflow-hidden font-editor">
           {inspectionContext && viewMode === 'diff' && activeFileDiff ? (
             renderUnifiedDiff(activeFileDiff)
           ) : (
@@ -412,8 +598,10 @@ function renderUnifiedDiff(patch: string) {
               language={detectLanguage(selectedFile)}
               value={fileContent}
               onChange={(val) => setFileContent(val || '')}
+              onMount={handleEditorMount}
               options={{
                 fontSize: 14,
+                fontFamily: 'var(--font-inconsolata), monospace',
                 minimap: { enabled: false },
                 scrollBeyondLastLine: false,
                 lineNumbers: 'on',
@@ -459,51 +647,121 @@ function renderUnifiedDiff(patch: string) {
         style={{ width: `${discussionsWidth}px` }}
         className="border-l border-[#1a1a1a] bg-[#080808] flex flex-col shrink-0 select-none"
       >
-        <div className="p-3 border-b border-[#1a1a1a] bg-[#0e0e0e] flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-            Anchored Discussions ({discussions.length})
-          </span>
+        <div className="p-3 border-b border-[#1a1a1a] bg-[#0e0e0e] space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+              Anchored Discussions ({discussions.length})
+            </span>
+            <span className="text-[10px] text-zinc-500 font-mono">{selectedFile.split('/').pop()}</span>
+          </div>
+          {/* Chat search: matches discussion text and replies */}
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              placeholder="Search discussions & chat…"
+              className="w-full bg-[#141414] border border-[#262626] rounded-lg pl-8 pr-7 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
+            />
+            {searchInput && (
+              <button
+                onClick={() => handleSearchChange('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
+                title="Clear search"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-3 space-y-3">
-          {discussions.map((d) => (
+          {discussions.map((d) => {
+            const authorColor = signatureColorFor(d.author);
+            return (
             <div
               key={d.id}
-              className="p-3.5 rounded-lg bg-[#121212] border border-[#222222] space-y-2 select-text"
+              onClick={() => openThread(d)}
+              className="p-3.5 rounded-lg bg-[#121212] border border-[#222222] space-y-2 select-text cursor-pointer hover:bg-[#161616] transition-colors"
+              style={{ borderLeft: `3px solid ${authorColor}` }}
+              title="Open discussion chat"
             >
               <div className="flex items-center justify-between">
-                <span className="text-sm font-bold text-zinc-100">{d.title}</span>
-                <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-[#1c1c1c] text-zinc-300 border border-[#2c2c2c]">
-                  L{d.startLine}-{d.endLine}
+                <span className="text-sm font-bold text-zinc-100 truncate pr-2">{d.title}</span>
+                <span className="flex items-center shrink-0">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (d.startLine && d.endLine) jumpToLines(d.startLine, d.endLine);
+                    }}
+                    className="text-xs font-mono px-1.5 py-0.5 rounded bg-[#1c1c1c] text-[#bfdbfe] border border-[#2c2c2c] hover:bg-[#252525] hover:border-[#3a3a3a]"
+                    title="Jump to anchored lines in editor"
+                  >
+                    L{d.startLine}-{d.endLine}
+                  </button>
+                  {canDeleteDiscussions && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteDiscussion(d);
+                      }}
+                      className="ml-1 p-1 rounded text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                      title="Delete discussion (creator / crew lead)"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </span>
               </div>
               {d.codeContext && (
-                <pre className="text-xs font-mono p-2 rounded bg-[#090909] text-zinc-300 overflow-x-auto border border-[#1f1f1f]">
+                <pre className="text-xs font-mono p-2 rounded bg-[#090909] text-zinc-300 overflow-x-auto border border-[#1f1f1f] max-h-28">
                   {d.codeContext}
                 </pre>
               )}
+              {d.description && (
+                <p className="text-xs text-zinc-400 line-clamp-2">{d.description}</p>
+              )}
               <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span>by {d.author?.displayName || 'User'}</span>
-                <span className="text-emerald-400 font-semibold flex items-center space-x-1">
-                  <ShieldCheck className="w-3 h-3" />
-                  <span>Anchored</span>
+                <span className="flex items-center space-x-1.5">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: authorColor }}
+                  />
+                  <span className="font-semibold" style={{ color: authorColor }}>
+                    {d.author?.displayName || 'User'}
+                  </span>
+                </span>
+                <span className="flex items-center space-x-2">
+                  <span className="flex items-center space-x-1 text-zinc-400">
+                    <MessageSquare className="w-3 h-3" />
+                    <span>{d._count?.replies ?? 0}</span>
+                  </span>
+                  <span className="text-emerald-400 font-semibold flex items-center space-x-1">
+                    <ShieldCheck className="w-3 h-3" />
+                    <span>Anchored</span>
+                  </span>
                 </span>
               </div>
             </div>
-          ))}
+            );
+          })}
 
           {discussions.length === 0 && (
             <div className="h-44 flex flex-col items-center justify-center text-center text-zinc-500 p-4">
-              <p className="text-sm">No discussions anchored on this file</p>
-              <button
-                onClick={() => {
-                  setDiscussionSnippet(fileContent.split('\n').slice(0, 10).join('\n'));
-                  setIsDiscussionModalOpen(true);
-                }}
-                className="mt-2 text-xs text-zinc-400 hover:text-white underline"
-              >
-                Start a discussion
-              </button>
+              <p className="text-sm">
+                {activeSearch
+                  ? `No discussions match “${activeSearch}”`
+                  : 'No discussions anchored on this file'}
+              </p>
+              {!activeSearch && (
+                <button
+                  onClick={openDiscussionModal}
+                  className="mt-2 text-xs text-zinc-400 hover:text-white underline"
+                >
+                  Start a discussion
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -532,6 +790,33 @@ function renderUnifiedDiff(patch: string) {
                 />
               </div>
 
+              <div className="flex items-end space-x-2">
+                <div className="flex-1">
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                    Start Line
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={startLine}
+                    onChange={(e) => setStartLine(Number(e.target.value))}
+                    className="w-full bg-[#161616] border border-[#262626] rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-zinc-400"
+                  />
+                </div>
+                <div className="flex-1">
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                    End Line
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={endLine}
+                    onChange={(e) => setEndLine(Number(e.target.value))}
+                    className="w-full bg-[#161616] border border-[#262626] rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-zinc-400"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">
                   Anchored Code Snippet
@@ -556,6 +841,173 @@ function renderUnifiedDiff(patch: string) {
                   className="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition-colors"
                 >
                   Create Anchor
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Discussion Chat Window */}
+      {activeThreadId && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#0e0e0e] border border-[#262626] w-full max-w-lg h-[70vh] flex flex-col rounded-xl shadow-2xl overflow-hidden">
+            {/* Thread header */}
+            <div className="p-3.5 border-b border-[#222222] bg-[#0c0c0c] flex items-start justify-between shrink-0">
+              <div className="min-w-0 flex-1 pr-3">
+                <div className="flex items-center space-x-2">
+                  <span className="text-sm font-bold text-white truncate">{thread?.title}</span>
+                  {thread?.startLine && thread?.endLine && (
+                    <button
+                      onClick={() => jumpToLines(thread.startLine, thread.endLine)}
+                      className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[#1c1c1c] text-[#bfdbfe] border border-[#2c2c2c] hover:bg-[#252525] shrink-0"
+                      title="Jump to anchored lines in editor"
+                    >
+                      L{thread.startLine}-{thread.endLine}
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center space-x-2 mt-1 text-xs text-zinc-400">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: signatureColorFor(thread?.author) }}
+                  />
+                  <span className="font-semibold" style={{ color: signatureColorFor(thread?.author) }}>
+                    {thread?.author?.displayName || 'User'}
+                  </span>
+                  <span className="font-mono text-zinc-500">{selectedFile}</span>
+                  <span
+                    className={`ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                      thread?.status === 'RESOLVED'
+                        ? 'text-emerald-400 border-emerald-500/40 bg-emerald-500/10'
+                        : 'text-amber-400 border-amber-500/40 bg-amber-500/10'
+                    }`}
+                  >
+                    {thread?.status || 'OPEN'}
+                  </span>
+                </div>
+              </div>
+              <button
+                onClick={closeThread}
+                className="text-zinc-500 hover:text-white p-1 rounded transition-colors shrink-0"
+                title="Close chat"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Thread messages */}
+            <div ref={threadScrollRef} className="flex-1 overflow-y-auto p-3.5 space-y-3 select-text">
+              {threadLoading && !thread?.replies?.length ? (
+                <div className="h-full flex items-center justify-center">
+                  <RefreshCw className="w-4 h-4 text-zinc-500 animate-spin" />
+                </div>
+              ) : (
+                <>
+                  {/* Opening post */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center space-x-2">
+                      <img
+                        src={
+                          thread?.author?.avatarUrl ||
+                          `https://api.dicebear.com/7.x/bottts/svg?seed=${thread?.author?.username}`
+                        }
+                        alt={thread?.author?.displayName}
+                        className="w-6 h-6 rounded-full border-2"
+                        style={{ borderColor: signatureColorFor(thread?.author) }}
+                      />
+                      <span
+                        className="text-xs font-bold"
+                        style={{ color: signatureColorFor(thread?.author) }}
+                      >
+                        {thread?.author?.displayName || 'User'}
+                      </span>
+                      <span className="text-[10px] text-zinc-500 font-mono">
+                        {thread?.createdAt
+                          ? new Date(thread.createdAt).toLocaleString([], {
+                              month: 'short',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : ''}
+                      </span>
+                    </div>
+                    {thread?.codeContext && (
+                      <pre className="text-xs font-mono p-2.5 rounded-lg bg-[#090909] text-zinc-300 overflow-x-auto border border-[#1f1f1f]">
+                        {thread.codeContext}
+                      </pre>
+                    )}
+                    {thread?.description && (
+                      <p className="text-sm text-zinc-300 leading-relaxed">{thread.description}</p>
+                    )}
+                  </div>
+
+                  {thread?.replies?.length ? (
+                    thread.replies.map((r: any) => (
+                      <div key={r.id} className="flex items-start space-x-2">
+                        <img
+                          src={
+                            r.author?.avatarUrl ||
+                            `https://api.dicebear.com/7.x/bottts/svg?seed=${r.author?.username}`
+                          }
+                          alt={r.author?.displayName}
+                          className="w-6 h-6 rounded-full mt-0.5 border-2 shrink-0"
+                          style={{ borderColor: signatureColorFor(r.author) }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline space-x-2">
+                            <span
+                              className="text-xs font-bold"
+                              style={{ color: signatureColorFor(r.author) }}
+                            >
+                              {r.author?.displayName || 'User'}
+                            </span>
+                            <span className="text-[10px] text-zinc-500 font-mono">
+                              {new Date(r.createdAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                          <p className="text-sm text-zinc-300 leading-relaxed break-words mt-0.5 bg-[#141414] border border-[#222222] rounded-lg p-2.5">
+                            {r.content}
+                          </p>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-center text-xs text-zinc-500 italic py-4">
+                      No replies yet — start the conversation.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Composer */}
+            <form onSubmit={handleSendReply} className="p-2.5 border-t border-[#222222] bg-[#0c0c0c] shrink-0">
+              <div className="flex items-end space-x-2">
+                <textarea
+                  value={replyInput}
+                  onChange={(e) => setReplyInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSendReply(e as any);
+                    }
+                  }}
+                  placeholder="Reply to this discussion… (Enter to send, Shift+Enter for a new line)"
+                  rows={2}
+                  className="flex-1 bg-[#141414] border border-[#262626] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-400 resize-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!replyInput.trim() || isSendingReply}
+                  className="h-9 px-3 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-white flex items-center space-x-1.5 text-xs font-semibold transition-colors"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Send</span>
                 </button>
               </div>
             </form>

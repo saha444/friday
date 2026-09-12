@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useWorkspaceStore } from '../lib/store';
 import { api } from '../lib/api';
+import { signatureColorFor } from '../lib/signature-colors';
 
 export default function RightSidebar() {
   const { isRightPanelOpen, activeBand, user } = useWorkspaceStore();
@@ -166,16 +167,19 @@ export default function RightSidebar() {
               </div>
             )}
 
-            {messages.map((m) => (
+            {messages.map((m) => {
+              const authorColor = signatureColorFor(m.author);
+              return (
               <div key={m.id} className="flex items-start space-x-2.5 group">
                 <img
                   src={m.author?.avatarUrl || `https://api.dicebear.com/7.x/bottts/svg?seed=${m.author?.username || 'user'}`}
                   alt={m.author?.displayName}
-                  className="w-6 h-6 rounded-full mt-0.5 border border-slate-700 shrink-0"
+                  className="w-6 h-6 rounded-full mt-0.5 border-2 shrink-0"
+                  style={{ borderColor: authorColor }}
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline space-x-2">
-                    <span className="text-xs font-semibold text-slate-200">
+                    <span className="text-xs font-semibold" style={{ color: authorColor }}>
                       {m.author?.displayName || 'Developer'}
                     </span>
                     <span className="text-[10px] text-slate-500 font-mono">
@@ -187,7 +191,8 @@ export default function RightSidebar() {
                   </p>
                 </div>
               </div>
-            ))}
+              );
+            })}
             <div ref={messagesEndRef} />
           </div>
 
@@ -214,12 +219,21 @@ export default function RightSidebar() {
       ) : (
         /* Activity Stream */
         <div className="flex-1 p-3 overflow-y-auto space-y-3">
-          {activities.map((act) => (
+          {activities.map((act) => {
+            const actorColor = signatureColorFor(act.user);
+            return (
             <div
               key={act.id}
               className="p-2.5 rounded-lg bg-[#0e1526] border border-slate-800/80 flex items-start space-x-2.5 text-xs text-slate-300"
             >
-              <div className="w-6 h-6 rounded-full bg-sky-950/60 border border-sky-800/60 flex items-center justify-center shrink-0 text-sky-400">
+              <div
+                className="w-6 h-6 rounded-full border flex items-center justify-center shrink-0"
+                style={{
+                  borderColor: actorColor,
+                  backgroundColor: `${actorColor}1f`,
+                  color: actorColor,
+                }}
+              >
                 <Clock className="w-3 h-3" />
               </div>
               <div className="min-w-0 flex-1">
@@ -227,14 +241,18 @@ export default function RightSidebar() {
                   {act.type.replace(/_/g, ' ')}
                 </p>
                 <p className="text-[10px] text-slate-400 mt-0.5">
-                  by {act.user?.displayName || 'System'}
+                  by{' '}
+                  <span className="font-semibold" style={{ color: actorColor }}>
+                    {act.user?.displayName || 'System'}
+                  </span>
                 </p>
                 <span className="text-[9px] text-slate-500 font-mono mt-1 block">
                   {new Date(act.createdAt).toLocaleString()}
                 </span>
               </div>
             </div>
-          ))}
+            );
+          })}
 
           {activities.length === 0 && (
             <div className="h-full flex flex-col items-center justify-center text-center p-4 text-slate-500">

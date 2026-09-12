@@ -115,6 +115,7 @@ model Band {
   changeRequests    ChangeRequest[]
   milestones        Milestone[]
   clientPublication ClientPublication?
+  architectureBoards ArchitectureBoard[]
 
   @@map("bands")
 }
@@ -124,6 +125,7 @@ model BandMembership {
   userId    String         @map("user_id")
   bandId    String         @map("band_id")
   role      BandMemberRole @default(MEMBER)
+  signatureColor String?   @map("signature_color") // Stable band-scoped identity color (PRD §16)
   joinedAt  DateTime       @default(now()) @map("joined_at")
   updatedAt DateTime       @updatedAt @map("updated_at")
 
@@ -379,6 +381,30 @@ model ArchitectureEdge {
   @@unique([architectureVersionId, edgeId])
   @@index([architectureVersionId])
   @@map("architecture_edges")
+}
+
+model ArchitectureBoard {
+  id              String   @id @default(cuid())
+  bandId          String   @map("band_id")
+  name            String
+  slug            String
+  description     String?
+  viewMode        String   @default("system_overview") @map("view_mode")
+  visibleNodeIds  String[] @map("visible_node_ids")
+  visibleEdgeIds  String[] @map("visible_edge_ids")
+  layoutDirection String   @default("TB") @map("layout_direction")
+  zoom            Float    @default(1.0)
+  positionX       Float    @default(0.0) @map("position_x")
+  positionY       Float    @default(0.0) @map("position_y")
+  filterConfig    Json?    @map("filter_config")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  band Band @relation(fields: [bandId], references: [id], onDelete: Cascade)
+
+  @@unique([bandId, slug])
+  @@index([bandId])
+  @@map("architecture_boards")
 }
 
 // ─── Discussions ──────────────────────────────────────────────────────────────

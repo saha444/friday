@@ -8,6 +8,7 @@ import {
   Layout,
   Save,
   CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
@@ -47,6 +48,7 @@ export default function StageView() {
   const [newBoardName, setNewBoardName] = useState('');
   const [newBoardDesc, setNewBoardDesc] = useState('');
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
   const editorRef = useRef<any>(null);
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -57,16 +59,26 @@ export default function StageView() {
 
   async function loadStage() {
     if (!activeBand) return;
+    setIsLoading(true);
     try {
       const stage = await api.get(`/bands/${activeBand.id}/stage`);
       if (stage && stage.boards) {
         setBoards(stage.boards);
         if (stage.boards.length > 0) {
-          setActiveBoard(stage.boards[0]);
+          // Keep current active board if it still exists, otherwise set first
+          setActiveBoard((prev) => {
+            if (prev) {
+              const matched = stage.boards.find((b: any) => b.id === prev.id);
+              if (matched) return matched;
+            }
+            return stage.boards[0];
+          });
         }
       }
     } catch (err) {
       console.error('Failed to load stage', err);
+    } finally {
+      setIsLoading(false);
     }
   }
 
@@ -105,7 +117,7 @@ export default function StageView() {
           if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
           saveTimeoutRef.current = setTimeout(() => {
             saveCanvasState(editor);
-          }, 3000);
+          }, 1500);
         },
         { scope: 'document' },
       );
@@ -125,6 +137,10 @@ export default function StageView() {
       await api.patch(`/bands/${activeBand.id}/stage/boards/${activeBoard.id}`, {
         tlDrawData: snapshot,
       });
+      // Update in-memory board state
+      setBoards((prev) =>
+        prev.map((b) => (b.id === activeBoard.id ? { ...b, tlDrawData: snapshot } : b)),
+      );
       setSaveStatus('Autosaved');
       setTimeout(() => setSaveStatus(null), 2000);
     } catch (err) {
@@ -139,6 +155,9 @@ export default function StageView() {
       await api.patch(`/bands/${activeBand.id}/stage/boards/${activeBoard.id}`, {
         tlDrawData: snapshot,
       });
+      setBoards((prev) =>
+        prev.map((b) => (b.id === activeBoard.id ? { ...b, tlDrawData: snapshot } : b)),
+      );
       setSaveStatus('Saved');
       setTimeout(() => setSaveStatus(null), 2000);
     } catch (err: any) {
@@ -147,7 +166,7 @@ export default function StageView() {
   }
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#000000] overflow-hidden select-text font-inconsolata">
+    <div className="flex-1 flex flex-col h-full bg-[#000000] overflow-hidden select-text">
       {/* Top Toolbar */}
       <div className="h-12 border-b border-[#1a1a1a] px-4 flex items-center justify-between bg-[#0a0a0a] shrink-0 select-none z-10">
         <div className="flex items-center space-x-3">
@@ -168,11 +187,11 @@ export default function StageView() {
                   onClick={() => setActiveBoard(b)}
                   className={`px-3 py-1 rounded-md text-xs font-semibold flex items-center space-x-1.5 transition-all ${
                     isActive
-                      ? 'bg-[#222222] text-white border border-[#333333]'
-                      : 'text-zinc-400 hover:text-white hover:bg-[#141414]'
+                      ? 'bg-[#fbcfe8]/15 text-[#fce7f3] border border-[#fbcfe8]/40 shadow-sm'
+                      : 'text-zinc-400 hover:text-white hover:bg-[#141414] border border-transparent'
                   }`}
                 >
-                  <Layout className="w-3.5 h-3.5 text-zinc-400" />
+                  <Layout className={`w-3.5 h-3.5 ${isActive ? 'text-[#fbcfe8]' : 'text-zinc-400'}`} />
                   <span>{b.name}</span>
                 </button>
               );
@@ -190,17 +209,27 @@ export default function StageView() {
 
         <div className="flex items-center space-x-3">
           {saveStatus && (
-            <span className="text-xs text-emerald-400 flex items-center space-x-1 font-mono">
-              <CheckCircle2 className="w-3.5 h-3.5" />
+            <span className="text-xs text-[#a7f3d0] flex items-center space-x-1 font-mono">
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#a7f3d0]" />
               <span>{saveStatus}</span>
             </span>
           )}
 
           <button
-            onClick={handleManualSave}
-            className="px-3.5 py-1.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold flex items-center space-x-1.5 transition-all"
+            onClick={loadStage}
+            disabled={isLoading}
+            className="px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center space-x-1.5 transition-all bg-[#141414] hover:bg-[#202020] text-zinc-300 hover:text-white border border-[#262626] disabled:opacity-50"
+            title="Refresh Stage from server"
           >
-            <Save className="w-3.5 h-3.5" />
+            <RefreshCw className={`w-3.5 h-3.5 text-[#fbcfe8] ${isLoading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+
+          <button
+            onClick={handleManualSave}
+            className="px-3.5 py-1.5 rounded-md bg-[#fbcfe8]/15 hover:bg-[#fbcfe8]/25 text-[#fce7f3] border border-[#fbcfe8]/40 text-xs font-semibold flex items-center space-x-1.5 transition-all"
+          >
+            <Save className="w-3.5 h-3.5 text-[#fbcfe8]" />
             <span>Save Canvas</span>
           </button>
         </div>

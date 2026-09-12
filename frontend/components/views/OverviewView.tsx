@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
+import { signatureColorFor } from '../../lib/signature-colors';
 
 export default function OverviewView() {
   const { activeBand, setActiveTab } = useWorkspaceStore();
@@ -41,7 +42,7 @@ export default function OverviewView() {
   }
 
   return (
-    <div className="flex-1 p-6 overflow-y-auto bg-[#000000] space-y-6 font-inconsolata select-none">
+    <div className="flex-1 p-6 overflow-y-auto bg-[#000000] space-y-6 select-none">
       {/* Welcome Banner / Hero */}
       <div className="relative rounded-2xl overflow-hidden p-6 border border-[#1a1a1a] bg-[#0a0a0a] shadow-sm">
         <div className="relative z-10 flex items-center justify-between">
@@ -62,16 +63,16 @@ export default function OverviewView() {
           <div className="flex items-center space-x-2.5">
             <button
               onClick={() => setActiveTab('prd')}
-              className="px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-white shadow-sm flex items-center space-x-2 transition-all"
+              className="px-4 py-2 rounded-lg bg-[#bfdbfe]/15 hover:bg-[#bfdbfe]/25 border border-[#bfdbfe]/40 text-[#dbeafe] text-xs font-bold shadow-sm flex items-center space-x-2 transition-all"
             >
-              <FileText className="w-4 h-4" />
+              <FileText className="w-4 h-4 text-[#bfdbfe]" />
               <span>Open PRD</span>
             </button>
             <button
               onClick={() => setActiveTab('architecture')}
-              className="px-4 py-2 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] text-xs font-bold text-zinc-200 border border-[#262626] flex items-center space-x-2 transition-all"
+              className="px-4 py-2 rounded-lg bg-[#ddd6fe]/15 hover:bg-[#ddd6fe]/25 border border-[#ddd6fe]/40 text-[#ede9fe] text-xs font-bold shadow-sm flex items-center space-x-2 transition-all"
             >
-              <Network className="w-4 h-4" />
+              <Network className="w-4 h-4 text-[#ddd6fe]" />
               <span>Architecture</span>
             </button>
           </div>
@@ -80,54 +81,54 @@ export default function OverviewView() {
 
       {/* 4 Stats Cards */}
       <div className="grid grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl bg-[#0c0c0c] border border-[#1a1a1a] flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-[#bfdbfe]/5 border border-[#bfdbfe]/20 hover:border-[#bfdbfe]/40 transition-colors flex items-center justify-between">
           <div>
-            <p className="text-xs uppercase tracking-wider font-bold text-zinc-500">PRD Version</p>
+            <p className="text-xs uppercase tracking-wider font-bold text-[#bfdbfe]">PRD Version</p>
             <h3 className="text-xl font-bold text-white mt-1">
               v{summary?.prd?.latestVersion ?? '1'}
             </h3>
-            <p className="text-xs text-emerald-400 mt-1 flex items-center space-x-1">
+            <p className="text-xs text-zinc-400 mt-1 flex items-center space-x-1">
               <span>Synced with Architecture</span>
             </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center text-zinc-300">
+          <div className="w-10 h-10 rounded-xl bg-[#bfdbfe]/10 border border-[#bfdbfe]/30 flex items-center justify-center text-[#bfdbfe]">
             <FileText className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="p-4 rounded-xl bg-[#0c0c0c] border border-[#1a1a1a] flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-[#fed7aa]/5 border border-[#fed7aa]/20 hover:border-[#fed7aa]/40 transition-colors flex items-center justify-between">
           <div>
-            <p className="text-xs uppercase tracking-wider font-bold text-zinc-500">Active Tasks</p>
+            <p className="text-xs uppercase tracking-wider font-bold text-[#fed7aa]">Active Tasks</p>
             <h3 className="text-xl font-bold text-white mt-1">{tasks.length}</h3>
             <p className="text-xs text-zinc-400 mt-1">
               {tasks.filter((t) => t.status === 'DONE').length} completed
             </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center text-zinc-300">
+          <div className="w-10 h-10 rounded-xl bg-[#fed7aa]/10 border border-[#fed7aa]/30 flex items-center justify-center text-[#fed7aa]">
             <CheckSquare className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="p-4 rounded-xl bg-[#0c0c0c] border border-[#1a1a1a] flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-[#fecaca]/5 border border-[#fecaca]/20 hover:border-[#fecaca]/40 transition-colors flex items-center justify-between">
           <div>
-            <p className="text-xs uppercase tracking-wider font-bold text-zinc-500">Open Concerns</p>
+            <p className="text-xs uppercase tracking-wider font-bold text-[#fecaca]">Open Concerns</p>
             <h3 className="text-xl font-bold text-zinc-200 mt-1">{concerns.length}</h3>
             <p className="text-xs text-zinc-400 mt-1">Quality Gate Tracking</p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center text-zinc-300">
+          <div className="w-10 h-10 rounded-xl bg-[#fecaca]/10 border border-[#fecaca]/30 flex items-center justify-center text-[#fecaca]">
             <AlertOctagon className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="p-4 rounded-xl bg-[#0c0c0c] border border-[#1a1a1a] flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-[#99f6e4]/5 border border-[#99f6e4]/20 hover:border-[#99f6e4]/40 transition-colors flex items-center justify-between">
           <div>
-            <p className="text-xs uppercase tracking-wider font-bold text-zinc-500">Traceability Links</p>
-            <h3 className="text-xl font-bold text-emerald-400 mt-1">
+            <p className="text-xs uppercase tracking-wider font-bold text-[#99f6e4]">Traceability Links</p>
+            <h3 className="text-xl font-bold text-[#ccfbf1] mt-1">
               {summary?.metrics?.linkedRelationships ?? 4}
             </h3>
-            <p className="text-xs text-emerald-400 mt-1">Requirement → Code</p>
+            <p className="text-xs text-zinc-400 mt-1">Requirement → Code</p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center text-emerald-400">
+          <div className="w-10 h-10 rounded-xl bg-[#99f6e4]/10 border border-[#99f6e4]/30 flex items-center justify-center text-[#99f6e4]">
             <Cpu className="w-5 h-5" />
           </div>
         </div>
@@ -207,7 +208,10 @@ export default function OverviewView() {
                       {c.status}
                     </span>
                     <span className="text-xs text-zinc-400">
-                      by {c.reporter?.displayName || 'Developer'}
+                      by{' '}
+                      <span className="font-semibold" style={{ color: signatureColorFor(c.reporter) }}>
+                        {c.reporter?.displayName || 'Developer'}
+                      </span>
                     </span>
                   </div>
                 </div>

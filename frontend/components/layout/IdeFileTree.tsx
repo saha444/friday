@@ -18,6 +18,8 @@ import {
   Layers,
   ExternalLink,
   RefreshCw,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import { useWorkspaceStore, WorkspaceTab } from '../../lib/store';
 import { api } from '../../lib/api';
@@ -156,12 +158,45 @@ interface IdeFileTreeProps {
 
 export default function IdeFileTree({ width }: IdeFileTreeProps) {
   const {
+    bands,
+    setBands,
     activeBand,
+    setActiveBand,
+    setIsHomeView,
     activeTab,
     setActiveTab,
     activeFilePath,
     setActiveFilePath,
   } = useWorkspaceStore();
+
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const isProtectedBand =
+    activeBand?.slug === 'friday-core' || activeBand?.name?.toLowerCase() === 'friday core';
+
+  async function handleDeleteBand() {
+    if (!activeBand || isProtectedBand) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      await api.delete(`/bands/${activeBand.id}`);
+      const updatedBands = bands.filter((b) => b.id !== activeBand.id);
+      setBands(updatedBands);
+      setIsDeleteModalOpen(false);
+
+      if (updatedBands.length > 0) {
+        setActiveBand(updatedBands[0]);
+      } else {
+        setIsHomeView(true);
+      }
+    } catch (err: any) {
+      setDeleteError(err.message || 'Failed to delete band');
+    } finally {
+      setIsDeleting(false);
+    }
+  }
 
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({
     backend: true,
@@ -261,14 +296,87 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
     fetchTree(b);
   }
 
-  const pinnedArtifacts: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }> = [
-    { id: 'overview', label: 'PRODUCT OVERVIEW', icon: <Layers className="w-4 h-4 text-zinc-300" /> },
-    { id: 'prd', label: 'PRODUCT REQUIREMENTS', icon: <FileText className="w-4 h-4 text-zinc-300" /> },
-    { id: 'stage', label: 'STAGE CANVAS', icon: <Paintbrush className="w-4 h-4 text-zinc-300" /> },
-    { id: 'architecture', label: 'ARCHITECTURE', icon: <Network className="w-4 h-4 text-zinc-300" /> },
-    { id: 'decisions', label: 'DECISION LOGS', icon: <Scale className="w-4 h-4 text-zinc-300" /> },
-    { id: 'tasks', label: 'TASKLIST', icon: <CheckSquare className="w-4 h-4 text-zinc-300" /> },
-    { id: 'traceability', label: 'GIT & TRACEABILITY', icon: <GitBranch className="w-4 h-4 text-zinc-300" /> },
+  const pinnedArtifacts: Array<{
+    id: WorkspaceTab;
+    label: string;
+    icon: (cls: string) => React.ReactNode;
+    colorClasses: {
+      active: string;
+      inactive: string;
+      icon: string;
+      badge?: string;
+    };
+  }> = [
+    {
+      id: 'overview',
+      label: 'PRODUCT OVERVIEW',
+      icon: (cls) => <Layers className={cls} />,
+      colorClasses: {
+        active: 'bg-[#a7f3d0]/10 text-[#d1fae5] border-[#a7f3d0]/40 font-medium',
+        inactive: 'text-zinc-400 hover:text-[#d1fae5] hover:bg-[#a7f3d0]/5 hover:border-[#a7f3d0]/20 border-transparent',
+        icon: 'text-[#a7f3d0]',
+      },
+    },
+    {
+      id: 'prd',
+      label: 'PRODUCT REQUIREMENTS',
+      icon: (cls) => <FileText className={cls} />,
+      colorClasses: {
+        active: 'bg-[#bfdbfe]/10 text-[#dbeafe] border-[#bfdbfe]/40 font-medium',
+        inactive: 'text-zinc-400 hover:text-[#dbeafe] hover:bg-[#bfdbfe]/5 hover:border-[#bfdbfe]/20 border-transparent',
+        icon: 'text-[#bfdbfe]',
+      },
+    },
+    {
+      id: 'stage',
+      label: 'STAGE CANVAS',
+      icon: (cls) => <Paintbrush className={cls} />,
+      colorClasses: {
+        active: 'bg-[#fbcfe8]/10 text-[#fce7f3] border-[#fbcfe8]/40 font-medium',
+        inactive: 'text-zinc-400 hover:text-[#fce7f3] hover:bg-[#fbcfe8]/5 hover:border-[#fbcfe8]/20 border-transparent',
+        icon: 'text-[#fbcfe8]',
+      },
+    },
+    {
+      id: 'architecture',
+      label: 'ARCHITECTURE',
+      icon: (cls) => <Network className={cls} />,
+      colorClasses: {
+        active: 'bg-[#ddd6fe]/10 text-[#ede9fe] border-[#ddd6fe]/40 font-medium',
+        inactive: 'text-zinc-400 hover:text-[#ede9fe] hover:bg-[#ddd6fe]/5 hover:border-[#ddd6fe]/20 border-transparent',
+        icon: 'text-[#ddd6fe]',
+      },
+    },
+    {
+      id: 'decisions',
+      label: 'DECISION LOGS',
+      icon: (cls) => <Scale className={cls} />,
+      colorClasses: {
+        active: 'bg-[#fef08a]/10 text-[#fef9c3] border-[#fef08a]/40 font-medium',
+        inactive: 'text-zinc-400 hover:text-[#fef9c3] hover:bg-[#fef08a]/5 hover:border-[#fef08a]/20 border-transparent',
+        icon: 'text-[#fef08a]',
+      },
+    },
+    {
+      id: 'tasks',
+      label: 'TASKLIST',
+      icon: (cls) => <CheckSquare className={cls} />,
+      colorClasses: {
+        active: 'bg-[#fed7aa]/10 text-[#ffedd5] border-[#fed7aa]/40 font-medium',
+        inactive: 'text-zinc-400 hover:text-[#ffedd5] hover:bg-[#fed7aa]/5 hover:border-[#fed7aa]/20 border-transparent',
+        icon: 'text-[#fed7aa]',
+      },
+    },
+    {
+      id: 'traceability',
+      label: 'GIT & TRACEABILITY',
+      icon: (cls) => <GitBranch className={cls} />,
+      colorClasses: {
+        active: 'bg-[#99f6e4]/10 text-[#ccfbf1] border-[#99f6e4]/40 font-medium',
+        inactive: 'text-zinc-400 hover:text-[#ccfbf1] hover:bg-[#99f6e4]/5 hover:border-[#99f6e4]/20 border-transparent',
+        icon: 'text-[#99f6e4]',
+      },
+    },
   ];
 
   function renderTree(nodes: FileNode[], depth = 0) {
@@ -321,7 +429,7 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
   return (
     <aside
       style={{ width: width ? `${width}px` : undefined }}
-      className="w-64 bg-[#080808] border-r border-[#1a1a1a] flex flex-col shrink-0 select-none overflow-hidden font-inconsolata"
+      className="w-64 bg-[#080808] border-r border-[#1a1a1a] flex flex-col shrink-0 select-none overflow-hidden"
     >
       {/* Band Header */}
       <div className="h-12 border-b border-[#1a1a1a] px-3.5 flex items-center justify-between bg-[#0e0e0e] shrink-0">
@@ -340,6 +448,17 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
             </button>
           </div>
         </div>
+
+        {/* Delete Band button (for custom bands only, Friday Core protected) */}
+        {!isProtectedBand && activeBand && (
+          <button
+            onClick={() => setIsDeleteModalOpen(true)}
+            className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-950/20 transition-all ml-1 shrink-0"
+            title="Delete this Band"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
 
       {/* Pinned Artifacts & Repository File Explorer */}
@@ -352,14 +471,12 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
               <button
                 key={art.id}
                 onClick={() => setActiveTab(art.id)}
-                className={`w-full px-2.5 py-2 rounded-md flex items-center justify-between text-sm transition-colors duration-150 ease-out border ${
-                  isSelected
-                    ? 'bg-[#1e1e1e] text-white font-medium border-[#333333]'
-                    : 'text-zinc-400 hover:text-white hover:bg-[#121212] border-transparent'
+                className={`w-full px-2.5 py-2 rounded-lg flex items-center justify-between text-sm transition-all duration-150 ease-out border ${
+                  isSelected ? art.colorClasses.active : art.colorClasses.inactive
                 }`}
               >
                 <div className="flex items-center space-x-2.5 truncate">
-                  {art.icon}
+                  {art.icon(`w-4 h-4 shrink-0 ${isSelected ? art.colorClasses.icon : 'text-zinc-400'}`)}
                   <span className="truncate">{art.label}</span>
                 </div>
               </button>
@@ -430,6 +547,56 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
           </div>
         </div>
       </div>
+
+      {/* Delete Band Confirmation Modal */}
+      {isDeleteModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 select-none">
+          <div className="bg-[#0e0e0e] border border-[#2c2c2c] rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-fade-in">
+            <div className="flex items-center space-x-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-white">Delete Band</h3>
+                <p className="text-xs text-zinc-400">This action cannot be undone.</p>
+              </div>
+            </div>
+
+            <p className="text-sm text-zinc-300 leading-relaxed">
+              Are you sure you want to permanently delete <strong className="text-white">{activeBand?.name}</strong>? All associated PRDs, requirements, stage canvases, tasks, and discussions will be deleted.
+            </p>
+
+            {deleteError && (
+              <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-800 text-xs text-rose-300">
+                {deleteError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end space-x-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDeleteModalOpen(false);
+                  setDeleteError(null);
+                }}
+                disabled={isDeleting}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white border border-[#222222] hover:bg-[#181818] transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteBand}
+                disabled={isDeleting}
+                className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-all shadow-md flex items-center space-x-1.5 disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isDeleting ? 'Deleting...' : 'Delete Band'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

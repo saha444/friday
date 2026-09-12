@@ -50,8 +50,8 @@ export class AuthController {
       path: '/',
     });
 
-    this.logger.log('GitHub OAuth callback successful, redirecting to frontend');
-    res.redirect(`${frontendUrl}/`);
+    this.logger.log('GitHub OAuth callback successful, redirecting to frontend workspace');
+    res.redirect(`${frontendUrl}/workspace`);
   }
 
   /**

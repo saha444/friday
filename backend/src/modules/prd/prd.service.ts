@@ -27,6 +27,8 @@ export class PrdService {
             id: true,
             versionNumber: true,
             title: true,
+            content: true,
+            uploadedFileUrl: true,
             changeSummary: true,
             createdAt: true,
             createdBy: {

@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, Logger } from '@nes
 import { PrismaService } from '../../database/prisma.service';
 import { CreateConcernDto, UpdateConcernStatusDto } from './dto/concern.dto';
 import { ConcernStatus } from '@prisma/client';
+import { bandUserSelect, flattenAuthor } from '../../common/signature-colors';
 
 @Injectable()
 export class ConcernsService {
@@ -10,28 +11,30 @@ export class ConcernsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getBandConcerns(bandId: string, status?: ConcernStatus) {
-    return this.prisma.concern.findMany({
+    const concerns = await this.prisma.concern.findMany({
       where: {
         bandId,
         ...(status ? { status } : {}),
       },
       include: {
-        reporter: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true },
-        },
-        assignee: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true },
-        },
+        reporter: bandUserSelect(bandId),
+        assignee: bandUserSelect(bandId),
         discussion: {
           select: { id: true, title: true, filePath: true, startLine: true },
         },
       },
       orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
     });
+
+    return concerns.map((c) => ({
+      ...c,
+      reporter: flattenAuthor(c.reporter),
+      assignee: flattenAuthor(c.assignee),
+    }));
   }
 
   async createConcern(bandId: string, userId: string, dto: CreateConcernDto) {
-    return this.prisma.concern.create({
+    const concern = await this.prisma.concern.create({
       data: {
         bandId,
         reporterId: userId,
@@ -43,14 +46,12 @@ export class ConcernsService {
         status: ConcernStatus.OPEN,
       },
       include: {
-        reporter: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true },
-        },
-        assignee: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true },
-        },
+        reporter: bandUserSelect(bandId),
+        assignee: bandUserSelect(bandId),
       },
     });
+
+    return { ...concern, reporter: flattenAuthor(concern.reporter), assignee: flattenAuthor(concern.assignee) };
   }
 
   async updateStatus(concernId: string, userId: string, dto: UpdateConcernStatusDto) {

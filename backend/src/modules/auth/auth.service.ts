@@ -3,6 +3,8 @@ import { JwtService } from '@nestjs/jwt';
 import type { User } from '@prisma/client';
 import { UsersService } from '../users/users.service';
 
+import { BandsService } from '../bands/bands.service';
+
 export interface GitHubProfile {
   id: string;
   username: string;
@@ -25,6 +27,7 @@ export class AuthService {
 
   constructor(
     private readonly usersService: UsersService,
+    private readonly bandsService: BandsService,
     private readonly jwtService: JwtService,
   ) {}
 
@@ -41,6 +44,28 @@ export class AuthService {
       avatarUrl: profile.photos?.[0]?.value ?? null,
       githubToken: profile.accessToken,
     });
+
+    // Ensure the user has at least one band membership so their workspace loads immediately
+    try {
+      const existingBands = await this.bandsService.getUserBands(user.id);
+      if (existingBands.length === 0) {
+        // Find default Friday Core band or create a default band for the user
+        const demoBand = await (this.bandsService as any).prisma.band.findFirst({
+          where: { slug: 'friday-core' },
+        });
+        if (demoBand) {
+          const signatureColor = await this.bandsService.nextColorForBand(demoBand.id);
+          await (this.bandsService as any).prisma.bandMembership.upsert({
+            where: { userId_bandId: { userId: user.id, bandId: demoBand.id } },
+            create: { userId: user.id, bandId: demoBand.id, role: 'MEMBER', signatureColor },
+            update: {},
+          });
+          this.logger.log(`Added user ${user.username} to demo band Friday Core`);
+        }
+      }
+    } catch (bandErr: any) {
+      this.logger.warn(`Could not verify default band for ${user.username}: ${bandErr.message}`);
+    }
 
     const payload: JwtPayload = {
       sub: user.id,

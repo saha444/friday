@@ -14,6 +14,7 @@ import {
   CheckSquare,
   ListFilter,
   ArrowRight,
+  RefreshCw,
 } from 'lucide-react';
 import {
   ReactFlow,
@@ -133,6 +134,29 @@ export default function PrdView() {
   const [newCriteriaText, setNewCriteriaText] = useState('');
   const [isSubmittingReq, setIsSubmittingReq] = useState(false);
 
+  // Gemini AI Sketch & Generator State
+  const [isSketchModalOpen, setIsSketchModalOpen] = useState(false);
+  const [sketchInput, setSketchInput] = useState('');
+  const [isGeneratingSketch, setIsGeneratingSketch] = useState(false);
+  const [sketchError, setSketchError] = useState<string | null>(null);
+  const [lineageMeta, setLineageMeta] = useState<{
+    problem: string;
+    targetUsers: string;
+    coreCapabilities: string;
+  } | null>(null);
+
+  // Keyboard shortcut listener for ⌘K / Ctrl+K
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSketchModalOpen(true);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   // AI analysis state
   const [aiAnalysis, setAiAnalysis] = useState<any | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -149,10 +173,27 @@ export default function PrdView() {
       const data = await api.get(`/bands/${activeBand.id}/prd`);
       if (data) {
         setTitle(data.title || 'Product Requirements Document');
-        setContent(data.content || '');
+        const loadedContent = data.currentVersion?.content || data.content || '';
+        setContent(loadedContent);
         setVersions(data.versions || []);
         if (data.versions && data.versions.length > 0) {
           setSelectedVersion(data.versions[0]);
+        }
+
+        // Reconstruct visual lineage meta from PRD markdown if present
+        if (loadedContent) {
+          const problemMatch = loadedContent.match(/##\s*2\.\s*Problem Statement\s*\n+([\s\S]*?)(?=\n##|$)/i);
+          const usersMatch = loadedContent.match(/##\s*3\.\s*Target Personas?\s*\n+([\s\S]*?)(?=\n##|$)/i);
+          const capMatch = loadedContent.match(/##\s*4\.\s*Functional Scope\s*\n+([\s\S]*?)(?=\n##|$)/i);
+
+          const cleanText = (str?: string) =>
+            str ? str.replace(/[-*#>`]/g, '').trim().split('\n')[0].substring(0, 140) : '';
+
+          setLineageMeta({
+            problem: cleanText(problemMatch?.[1]) || '',
+            targetUsers: cleanText(usersMatch?.[1]) || '',
+            coreCapabilities: cleanText(capMatch?.[1]) || '',
+          });
         }
       }
     } catch (err) {
@@ -173,134 +214,282 @@ export default function PrdView() {
     }
   }
 
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  async function handleRefreshDiagram() {
+    setIsRefreshing(true);
+    try {
+      await Promise.all([loadPrd(), loadRequirements()]);
+      setSuccessMessage('Refreshed PRD diagram');
+      setTimeout(() => setSuccessMessage(null), 2500);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }
+
+  async function handleGenerateFromSketch(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    if (!activeBand || !sketchInput.trim()) return;
+    setIsGeneratingSketch(true);
+    setSketchError(null);
+    try {
+      const res = await api.post(`/ai/bands/${activeBand.id}/generate-from-sketch`, {
+        sketch: sketchInput.trim(),
+      });
+      setTitle(res.prd?.title || `${activeBand.name} — PRD`);
+      setContent(res.prd?.content || '');
+      setLineageMeta({
+        problem: res.prd?.problem || '',
+        targetUsers: res.prd?.targetUsers || '',
+        coreCapabilities: res.prd?.coreCapabilities || '',
+      });
+      setIsSketchModalOpen(false);
+      setSketchInput('');
+      setSuccessMessage('Project Spec, Requirements & Architecture generated via Gemini');
+      setTimeout(() => setSuccessMessage(null), 4000);
+      await loadPrd();
+      await loadRequirements();
+    } catch (err: any) {
+      setSketchError(err.message || 'Generation failed');
+    } finally {
+      setIsGeneratingSketch(false);
+    }
+  }
+
   // Visual Map ReactFlow nodes & edges
   const [mapNodes, setMapNodes] = useState<Node[]>([]);
   const [mapEdges, setMapEdges] = useState<Edge[]>([]);
 
   useEffect(() => {
+    const isFridayCore = activeBand?.slug === 'friday-core' || activeBand?.name === 'Friday Core';
+
+    if (isFridayCore) {
+      const nodes: Node[] = [
+        {
+          id: 'node-problem',
+          position: { x: 50, y: 150 },
+          data: {
+            label: (
+              <div className="p-2">
+                <div className="text-xs font-mono uppercase text-zinc-400 font-bold mb-1">
+                  Problem
+                </div>
+                <div className="text-sm font-semibold text-white">Disjointed Planning & Code</div>
+                <p className="text-xs text-zinc-400 mt-1 leading-tight">
+                  Specs drift away from active codebase without live linkage.
+                </p>
+              </div>
+            ),
+          },
+          style: {
+            background: '#111111',
+            border: '1px solid #333333',
+            borderRadius: '10px',
+            width: 220,
+          },
+        },
+        {
+          id: 'node-users',
+          position: { x: 340, y: 60 },
+          data: {
+            label: (
+              <div className="p-2">
+                <div className="text-xs font-mono uppercase text-zinc-400 font-bold mb-1">
+                  Primary Users
+                </div>
+                <div className="text-sm font-semibold text-white">Founding Engineers & Clients</div>
+                <p className="text-xs text-zinc-400 mt-1 leading-tight">
+                  Engineers seeking tight specs and clients tracking milestones.
+                </p>
+              </div>
+            ),
+          },
+          style: {
+            background: '#111111',
+            border: '1px solid #333333',
+            borderRadius: '10px',
+            width: 220,
+          },
+        },
+        {
+          id: 'node-features',
+          position: { x: 340, y: 240 },
+          data: {
+            label: (
+              <div className="p-2">
+                <div className="text-xs font-mono uppercase text-zinc-400 font-bold mb-1">
+                  Core Capabilities
+                </div>
+                <div className="text-sm font-semibold text-white">Living Planning Engine</div>
+                <p className="text-xs text-zinc-400 mt-1 leading-tight">
+                  Traceability, Realtime Presence, Visual Architecture, Git Context.
+                </p>
+              </div>
+            ),
+          },
+          style: {
+            background: '#111111',
+            border: '1px solid #333333',
+            borderRadius: '10px',
+            width: 220,
+          },
+        },
+      ];
+
+      const edges: Edge[] = [
+        {
+          id: 'edge-prob-users',
+          source: 'node-problem',
+          target: 'node-users',
+          animated: true,
+          style: { stroke: '#555555' },
+        },
+        {
+          id: 'edge-prob-feat',
+          source: 'node-problem',
+          target: 'node-features',
+          animated: true,
+          style: { stroke: '#555555' },
+        },
+      ];
+
+      requirements.forEach((req, idx) => {
+        const nodeId = `node-req-${req.id}`;
+        const yOffset = 40 + idx * 130;
+
+        nodes.push({
+          id: nodeId,
+          position: { x: 640, y: yOffset },
+          data: {
+            label: (
+              <div
+                className="p-2 cursor-pointer"
+                onClick={() => {
+                  setSelectedRequirement(req);
+                }}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-mono font-bold px-1.5 py-0.5 rounded bg-[#1c1c1c] text-zinc-300 border border-[#2c2c2c]">
+                    {req.identifier}
+                  </span>
+                  <span className="text-xs font-mono uppercase px-1.5 py-0.5 rounded bg-[#1c1c1c] text-zinc-300">
+                    {req.status}
+                  </span>
+                </div>
+                <div className="text-sm font-semibold text-white truncate">{req.title}</div>
+                <p className="text-xs text-zinc-400 mt-0.5 line-clamp-1">{req.description}</p>
+              </div>
+            ),
+          },
+          style: {
+            background: '#111111',
+            border: '1px solid #333333',
+            borderRadius: '10px',
+            width: 240,
+          },
+        });
+
+        edges.push({
+          id: `edge-feat-req-${req.id}`,
+          source: 'node-features',
+          target: nodeId,
+          style: { stroke: '#444444' },
+        });
+      });
+
+      setMapNodes(nodes);
+      setMapEdges(edges);
+      return;
+    }
+
+    // Dynamic Lineage for other bands
+    if (requirements.length === 0 && !lineageMeta && !content.trim()) {
+      setMapNodes([]);
+      setMapEdges([]);
+      return;
+    }
+
+    const problemText = lineageMeta?.problem || `Solves workflow and engineering challenges for ${activeBand?.name || 'this project'}`;
+    const usersText = lineageMeta?.targetUsers || 'Target users, system operators, and stakeholders';
+    const capText =
+      lineageMeta?.coreCapabilities ||
+      (requirements.length > 0
+        ? requirements.slice(0, 3).map((r) => r.title).join(', ')
+        : 'Core system features and APIs');
+
     const nodes: Node[] = [
       {
         id: 'node-problem',
-        position: { x: 50, y: 150 },
+        position: { x: 50, y: 140 },
         data: {
           label: (
-            <div className="p-2">
-              <div className="text-xs font-mono uppercase text-zinc-400 font-bold mb-1">
-                Problem
-              </div>
-              <div className="text-sm font-semibold text-white">Disjointed Planning & Code</div>
-              <p className="text-xs text-zinc-400 mt-1 leading-tight">
-                Specs drift away from active codebase without live linkage.
-              </p>
+            <div className="p-2.5">
+              <div className="text-[11px] font-mono uppercase text-[#ddd6fe] font-bold mb-1 tracking-wider">Step 1: Problem</div>
+              <div className="text-sm font-semibold text-white truncate">{activeBand?.name} Goal</div>
+              <p className="text-xs text-zinc-300 mt-1 leading-relaxed">{problemText}</p>
             </div>
           ),
         },
-        style: {
-          background: '#111111',
-          border: '1px solid #333333',
-          borderRadius: '10px',
-          width: 220,
-        },
+        style: { background: 'rgba(221, 214, 254, 0.06)', border: '1px solid rgba(221, 214, 254, 0.35)', borderRadius: '10px', width: 230 },
       },
       {
         id: 'node-users',
-        position: { x: 340, y: 60 },
+        position: { x: 330, y: 140 },
         data: {
           label: (
-            <div className="p-2">
-              <div className="text-xs font-mono uppercase text-zinc-400 font-bold mb-1">
-                Primary Users
-              </div>
-              <div className="text-sm font-semibold text-white">Founding Engineers & Clients</div>
-              <p className="text-xs text-zinc-400 mt-1 leading-tight">
-                Engineers seeking tight specs and clients tracking milestones.
-              </p>
+            <div className="p-2.5">
+              <div className="text-[11px] font-mono uppercase text-[#bfdbfe] font-bold mb-1 tracking-wider">Step 2: Audience</div>
+              <div className="text-sm font-semibold text-white">Target Users</div>
+              <p className="text-xs text-zinc-300 mt-1 leading-relaxed">{usersText}</p>
             </div>
           ),
         },
-        style: {
-          background: '#111111',
-          border: '1px solid #333333',
-          borderRadius: '10px',
-          width: 220,
-        },
+        style: { background: 'rgba(191, 219, 254, 0.06)', border: '1px solid rgba(191, 219, 254, 0.35)', borderRadius: '10px', width: 230 },
       },
       {
         id: 'node-features',
-        position: { x: 340, y: 240 },
+        position: { x: 610, y: 140 },
         data: {
           label: (
-            <div className="p-2">
-              <div className="text-xs font-mono uppercase text-zinc-400 font-bold mb-1">
-                Core Capabilities
-              </div>
-              <div className="text-sm font-semibold text-white">Living Planning Engine</div>
-              <p className="text-xs text-zinc-400 mt-1 leading-tight">
-                Traceability, Realtime Presence, Visual Architecture, Git Context.
-              </p>
+            <div className="p-2.5">
+              <div className="text-[11px] font-mono uppercase text-[#a7f3d0] font-bold mb-1 tracking-wider">Step 3: Core Scope</div>
+              <div className="text-sm font-semibold text-white">Main Features</div>
+              <p className="text-xs text-zinc-300 mt-1 leading-relaxed">{capText}</p>
             </div>
           ),
         },
-        style: {
-          background: '#111111',
-          border: '1px solid #333333',
-          borderRadius: '10px',
-          width: 220,
-        },
+        style: { background: 'rgba(167, 243, 208, 0.06)', border: '1px solid rgba(167, 243, 208, 0.35)', borderRadius: '10px', width: 230 },
       },
     ];
 
     const edges: Edge[] = [
-      {
-        id: 'edge-prob-users',
-        source: 'node-problem',
-        target: 'node-users',
-        animated: true,
-        style: { stroke: '#555555' },
-      },
-      {
-        id: 'edge-prob-feat',
-        source: 'node-problem',
-        target: 'node-features',
-        animated: true,
-        style: { stroke: '#555555' },
-      },
+      { id: 'edge-prob-users', source: 'node-problem', target: 'node-users', animated: true, style: { stroke: '#475569' } },
+      { id: 'edge-users-features', source: 'node-users', target: 'node-features', animated: true, style: { stroke: '#475569' } },
     ];
 
     requirements.forEach((req, idx) => {
       const nodeId = `node-req-${req.id}`;
-      const yOffset = 40 + idx * 130;
-
+      const yOffset = requirements.length === 1 ? 140 : 40 + idx * 130;
       nodes.push({
         id: nodeId,
-        position: { x: 640, y: yOffset },
+        position: { x: 890, y: yOffset },
         data: {
           label: (
-            <div
-              className="p-2 cursor-pointer"
-              onClick={() => {
-                setSelectedRequirement(req);
-              }}
-            >
+            <div className="p-2.5 cursor-pointer" onClick={() => setSelectedRequirement(req)}>
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-mono font-bold px-1.5 py-0.5 rounded bg-[#1c1c1c] text-zinc-300 border border-[#2c2c2c]">
+                <span className="text-xs font-mono font-bold px-1.5 py-0.5 rounded bg-[#1c1c1c] text-emerald-300 border border-[#2c2c2c]">
                   {req.identifier}
                 </span>
                 <span className="text-xs font-mono uppercase px-1.5 py-0.5 rounded bg-[#1c1c1c] text-zinc-300">
-                  {req.status}
+                  {req.priority}
                 </span>
               </div>
               <div className="text-sm font-semibold text-white truncate">{req.title}</div>
-              <p className="text-xs text-zinc-400 mt-0.5 line-clamp-1">{req.description}</p>
+              <p className="text-xs text-zinc-400 mt-1 line-clamp-2 leading-relaxed">{req.description}</p>
             </div>
           ),
         },
-        style: {
-          background: '#111111',
-          border: '1px solid #333333',
-          borderRadius: '10px',
-          width: 240,
-        },
+        style: { background: 'rgba(191, 219, 254, 0.04)', border: '1px solid rgba(191, 219, 254, 0.25)', borderRadius: '10px', width: 240 },
       });
 
       edges.push({
@@ -313,7 +502,7 @@ export default function PrdView() {
 
     setMapNodes(nodes);
     setMapEdges(edges);
-  }, [requirements]);
+  }, [requirements, activeBand, lineageMeta, content]);
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) => setMapNodes((nds) => applyNodeChanges(changes, nds)),
@@ -340,6 +529,11 @@ export default function PrdView() {
       setChangeSummary('');
       setSuccessMessage(`Saved version v${newVersion.versionNumber}`);
       setTimeout(() => setSuccessMessage(null), 3000);
+
+      // Auto-synthesize system architecture from PRD in the background
+      api.post(`/ai/bands/${activeBand.id}/generate-architecture-from-prd`, { content }).catch((err) => {
+        console.warn('Auto architecture synthesis background notice:', err);
+      });
     } catch (err: any) {
       alert(`Error saving version: ${err.message}`);
     } finally {
@@ -421,76 +615,100 @@ export default function PrdView() {
   }, [requirements, statusFilter, searchQuery]);
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#000000] overflow-hidden select-none font-inconsolata">
+    <div className="flex-1 flex flex-col h-full bg-[#000000] overflow-hidden select-none">
       {/* Top Action Bar */}
-      <div className="h-12 border-b border-[#1a1a1a] px-4 flex items-center justify-between bg-[#0a0a0a] shrink-0">
-        <div className="flex items-center space-x-3">
-          <div className="flex items-center space-x-2">
-            <FileText className="w-4 h-4 text-zinc-300" />
-            <span className="text-sm font-bold text-white tracking-wide uppercase">PRODUCT REQUIREMENTS</span>
+      <div className="h-12 border-b border-[#1a1a1a] px-4 flex items-center justify-between bg-[#0a0a0a] shrink-0 overflow-x-auto gap-4 scrollbar-thin">
+        <div className="flex items-center space-x-3 shrink-0">
+          <div className="flex items-center space-x-2 shrink-0">
+            <FileText className="w-4 h-4 text-zinc-300 shrink-0" />
+            <span className="text-sm font-bold text-white tracking-wide uppercase whitespace-nowrap">PRODUCT REQUIREMENTS</span>
           </div>
 
           {/* Mode Pill Switcher */}
-          <div className="flex items-center bg-[#141414] p-1 rounded-lg border border-[#222222]">
+          <div className="flex items-center bg-[#101010] p-1 rounded-lg border border-[#222222] space-x-1 shrink-0">
             <button
               onClick={() => setActiveMode('document')}
-              className={`px-3 py-1 rounded text-xs font-semibold flex items-center space-x-1.5 transition-all ${
+              className={`h-8 px-3.5 rounded-md text-xs font-semibold flex items-center space-x-1.5 whitespace-nowrap transition-all ${
                 activeMode === 'document'
-                  ? 'bg-[#242424] text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-white'
+                  ? 'bg-[#bfdbfe]/15 text-[#dbeafe] border border-[#bfdbfe]/40 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
               }`}
             >
-              <FileText className="w-3.5 h-3.5" />
-              <span>Living Doc</span>
+              <FileText className={`w-3.5 h-3.5 shrink-0 ${activeMode === 'document' ? 'text-[#bfdbfe]' : ''}`} />
+              <span className="whitespace-nowrap">Living Doc</span>
             </button>
             <button
               onClick={() => setActiveMode('requirements')}
-              className={`px-3 py-1 rounded text-xs font-semibold flex items-center space-x-1.5 transition-all ${
+              className={`h-8 px-3.5 rounded-md text-xs font-semibold flex items-center space-x-1.5 whitespace-nowrap transition-all ${
                 activeMode === 'requirements'
-                  ? 'bg-[#242424] text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-white'
+                  ? 'bg-[#a7f3d0]/15 text-[#d1fae5] border border-[#a7f3d0]/40 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
               }`}
             >
-              <ListFilter className="w-3.5 h-3.5" />
-              <span>Requirements ({requirements.length})</span>
+              <ListFilter className={`w-3.5 h-3.5 shrink-0 ${activeMode === 'requirements' ? 'text-[#a7f3d0]' : ''}`} />
+              <span className="whitespace-nowrap">Requirements ({requirements.length})</span>
             </button>
             <button
               onClick={() => setActiveMode('map')}
-              className={`px-3 py-1 rounded text-xs font-semibold flex items-center space-x-1.5 transition-all ${
+              className={`h-8 px-3.5 rounded-md text-xs font-semibold flex items-center space-x-1.5 whitespace-nowrap transition-all ${
                 activeMode === 'map'
-                  ? 'bg-[#242424] text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-white'
+                  ? 'bg-[#ddd6fe]/15 text-[#ede9fe] border border-[#ddd6fe]/40 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
               }`}
             >
-              <Network className="w-3.5 h-3.5" />
-              <span>Visual PRD Map</span>
+              <Network className={`w-3.5 h-3.5 shrink-0 ${activeMode === 'map' ? 'text-[#ddd6fe]' : ''}`} />
+              <span className="whitespace-nowrap">Visual PRD Map</span>
             </button>
           </div>
         </div>
 
-        <div className="flex items-center space-x-2.5">
+        <div className="flex items-center space-x-2.5 shrink-0">
           {successMessage && (
-            <span className="text-xs text-emerald-400 flex items-center space-x-1 mr-2">
-              <CheckCircle2 className="w-3.5 h-3.5" />
+            <span className="text-xs text-[#a7f3d0] flex items-center space-x-1 mr-2 font-medium shrink-0 whitespace-nowrap">
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#a7f3d0] shrink-0" />
               <span>{successMessage}</span>
             </span>
           )}
 
+          {/* Refresh Diagram Button */}
+          <button
+            onClick={handleRefreshDiagram}
+            disabled={isRefreshing}
+            className="h-8 px-3.5 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] text-zinc-300 hover:text-white border border-[#2a2a2a] text-xs font-semibold flex items-center space-x-1.5 whitespace-nowrap transition-all disabled:opacity-50 shrink-0"
+            title="Reload PRD spec and requirements from database and redraw diagram"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#a7f3d0] shrink-0 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span className="whitespace-nowrap">Refresh</span>
+          </button>
+
+          {/* AI Generator Button (Clean pastel mint fill and border) */}
+          <button
+            onClick={() => setIsSketchModalOpen(true)}
+            className="h-8 px-4 rounded-lg bg-[#a7f3d0]/10 hover:bg-[#a7f3d0]/20 text-[#d1fae5] border border-[#a7f3d0]/35 text-xs font-semibold flex items-center space-x-2 shadow-sm transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+            title="Press ⌘K or Ctrl+K to activate AI generator"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[#a7f3d0] shrink-0" />
+            <span className="whitespace-nowrap">What are we building today?</span>
+            <kbd className="ml-1 px-1.5 py-0.5 text-[10px] font-mono bg-black/40 border border-[#a7f3d0]/30 rounded text-[#a7f3d0] shrink-0">
+              ⌘K
+            </kbd>
+          </button>
+
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="px-3 py-1.5 rounded-lg bg-[#181818] hover:bg-[#222222] text-zinc-200 border border-[#2c2c2c] text-xs font-semibold flex items-center space-x-1.5 transition-all"
+            className="h-8 px-3.5 rounded-lg bg-[#bfdbfe]/10 hover:bg-[#bfdbfe]/20 text-[#dbeafe] border border-[#bfdbfe]/35 text-xs font-semibold flex items-center space-x-1.5 whitespace-nowrap transition-all shrink-0"
           >
-            <Plus className="w-3.5 h-3.5 text-zinc-400" />
-            <span>New Requirement</span>
+            <Plus className="w-3.5 h-3.5 text-[#bfdbfe] shrink-0" />
+            <span className="whitespace-nowrap">New Requirement</span>
           </button>
 
           <button
             onClick={handleAnalyzeAi}
             disabled={isAnalyzing || !content.trim()}
-            className="px-3 py-1.5 rounded-lg bg-[#181818] border border-[#2c2c2c] hover:bg-[#222222] text-zinc-200 text-xs font-semibold flex items-center space-x-1.5 transition-colors disabled:opacity-50"
+            className="h-8 px-3.5 rounded-lg bg-[#ddd6fe]/10 hover:bg-[#ddd6fe]/20 text-[#ede9fe] border border-[#ddd6fe]/35 text-xs font-semibold flex items-center space-x-1.5 whitespace-nowrap transition-colors disabled:opacity-50 shrink-0"
           >
-            <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
-            <span>{isAnalyzing ? 'Analyzing...' : 'AI PRD Analysis'}</span>
+            <Sparkles className="w-3.5 h-3.5 text-[#ddd6fe] shrink-0" />
+            <span className="whitespace-nowrap">{isAnalyzing ? 'Analyzing...' : 'AI PRD Analysis'}</span>
           </button>
         </div>
       </div>
@@ -570,12 +788,48 @@ export default function PrdView() {
                   </span>
                 </div>
 
-                <textarea
-                  value={content}
-                  onChange={(e) => setContent(e.target.value)}
-                  placeholder="# 1. Problem Statement&#10;&#10;Describe the software planning challenges...&#10;&#10;# 2. Product Objectives&#10;- Unify fragmented workflows&#10;&#10;# 3. Living Requirements&#10;FR-001 Authentication Flow&#10;FR-002 Realtime Presence"
-                  className="flex-1 w-full bg-[#0a0a0a] border border-[#222222] rounded-xl p-4 text-sm font-mono text-zinc-200 leading-relaxed placeholder-zinc-600 focus:outline-none focus:border-zinc-500 resize-none"
-                />
+                <div className="relative flex-1 flex flex-col">
+                  <textarea
+                    value={content}
+                    onChange={(e) => setContent(e.target.value)}
+                    placeholder="# 1. Problem Statement&#10;&#10;Describe the software planning challenges...&#10;&#10;# 2. Product Objectives&#10;- Unify fragmented workflows&#10;&#10;# 3. Living Requirements&#10;FR-001 Authentication Flow&#10;FR-002 Realtime Presence"
+                    className="flex-1 w-full bg-[#0a0a0a] border border-[#222222] rounded-xl p-4 text-sm font-inconsolata font-mono text-zinc-200 leading-relaxed placeholder-zinc-600 focus:outline-none focus:border-zinc-500 resize-none"
+                  />
+
+                  {!content.trim() && (
+                    <div className="absolute inset-0 bg-[#0a0a0a]/95 backdrop-blur-md rounded-xl flex flex-col items-center justify-center p-6 text-center border border-[#222222] z-10">
+                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-teal-500/10 border border-emerald-500/30 flex items-center justify-center mb-4 shadow-lg shadow-emerald-500/10">
+                        <Sparkles className="w-7 h-7 text-emerald-400 animate-pulse" />
+                      </div>
+                      <h3 className="text-lg font-semibold text-white mb-2">
+                        What are we building today?
+                      </h3>
+                      <p className="text-xs text-zinc-400 max-w-md mb-5 leading-relaxed">
+                        Start with a simple sketch or raw problem description. Gemini will synthesize a full PRD, living requirements, PRD lineage map, and initial system architecture.
+                      </p>
+                      <button
+                        onClick={() => setIsSketchModalOpen(true)}
+                        className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black font-bold text-xs flex items-center space-x-2 shadow-lg shadow-emerald-500/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        <span>Formulate with AI</span>
+                        <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-black/25 rounded text-black/90 font-bold ml-1">
+                          ⌘K
+                        </kbd>
+                      </button>
+                      <button
+                        onClick={() =>
+                          setContent(
+                            `# ${activeBand?.name || 'Project'} PRD\n\n## 1. Problem Statement\n\n## 2. Target Audience\n\n## 3. Core Capabilities\n\n## 4. Key Functional Requirements\n`
+                          )
+                        }
+                        className="mt-4 text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-4 transition-colors"
+                      >
+                        or start writing from a blank template
+                      </button>
+                    </div>
+                  )}
+                </div>
 
                 {/* Bottom Save Bar */}
                 <div className="mt-3 pt-3 border-t border-[#1a1a1a] flex items-center justify-between select-none">
@@ -875,28 +1129,68 @@ export default function PrdView() {
         {/* MODE 3: VISUAL PRD MAP */}
         {activeMode === 'map' && (
           <div className="flex-1 relative w-full h-full bg-[#000000]">
-            <ReactFlow
-              nodes={mapNodes}
-              edges={mapEdges}
-              onNodesChange={onNodesChange}
-              onEdgesChange={onEdgesChange}
-              fitView
-              className="bg-[#000000]"
-            >
-              <Background color="#222222" gap={20} size={1} />
-              <Controls className="bg-[#121212] border border-[#262626] text-zinc-300 fill-zinc-300" />
-            </ReactFlow>
+            {mapNodes.length === 0 ? (
+              <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center">
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-teal-500/10 border border-emerald-500/30 flex items-center justify-center mb-4 shadow-lg shadow-emerald-500/10">
+                  <Network className="w-7 h-7 text-emerald-400" />
+                </div>
+                <h3 className="text-lg font-semibold text-white mb-2">
+                  No PRD Lineage Map Yet
+                </h3>
+                <p className="text-xs text-zinc-400 max-w-md mb-5 leading-relaxed">
+                  Generate your project specification with Gemini to automatically construct the Problem → Users → Capabilities → Requirements lineage graph.
+                </p>
+                <button
+                  onClick={() => setIsSketchModalOpen(true)}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black font-bold text-xs flex items-center space-x-2 shadow-lg shadow-emerald-500/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>Activate AI Generator</span>
+                  <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-black/25 rounded text-black/90 font-bold ml-1">
+                    ⌘K
+                  </kbd>
+                </button>
+              </div>
+            ) : (
+              <ReactFlow
+                nodes={mapNodes}
+                edges={mapEdges}
+                onNodesChange={onNodesChange}
+                onEdgesChange={onEdgesChange}
+                fitView
+                className="bg-[#000000]"
+              >
+                <Background color="#222222" gap={20} size={1} />
+                <Controls className="bg-[#121212] border border-[#262626] text-zinc-300 fill-zinc-300" />
+              </ReactFlow>
+            )}
 
             {/* Map Legend Overlay */}
-            <div className="absolute top-4 left-4 p-3 rounded-xl bg-[#0e0e0e]/90 border border-[#222222] backdrop-blur-md text-xs space-y-1.5 pointer-events-none select-none">
-              <div className="font-bold text-white flex items-center space-x-1.5">
-                <Network className="w-3.5 h-3.5 text-zinc-300" />
-                <span>Visual PRD Lineage</span>
-              </div>
-              <p className="text-xs text-zinc-400">
-                Problem Statement → Users → Features → Requirements (FR-xxx)
-              </p>
-            </div>
+            {mapNodes.length > 0 && (
+              <>
+                <div className="absolute top-4 left-4 p-3 rounded-xl bg-[#0e0e0e]/90 border border-[#222222] backdrop-blur-md text-xs space-y-1.5 pointer-events-none select-none z-10">
+                  <div className="font-bold text-white flex items-center space-x-1.5">
+                    <Network className="w-3.5 h-3.5 text-zinc-300" />
+                    <span>Visual PRD Lineage</span>
+                  </div>
+                  <p className="text-xs text-zinc-400">
+                    Problem Statement → Users → Features → Requirements (FR-xxx)
+                  </p>
+                </div>
+
+                <div className="absolute top-4 right-4 z-10">
+                  <button
+                    onClick={handleRefreshDiagram}
+                    disabled={isRefreshing}
+                    className="px-3 py-1.5 rounded-xl bg-[#0e0e0e]/90 hover:bg-[#1a1a1a] border border-[#262626] backdrop-blur-md text-xs font-semibold text-zinc-300 hover:text-white flex items-center space-x-1.5 shadow-lg transition-all disabled:opacity-50"
+                    title="Reload and re-render PRD lineage diagram"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 text-zinc-400 ${isRefreshing ? 'animate-spin text-emerald-400' : ''}`} />
+                    <span>Refresh Diagram</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -993,6 +1287,141 @@ export default function PrdView() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: AI "What are we building today?" Generator */}
+      {isSketchModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 select-none animate-fade-in">
+          <div className="bg-[#0c0c0c] border border-emerald-500/30 rounded-2xl max-w-2xl w-full p-6 space-y-5 shadow-2xl shadow-emerald-950/40 relative">
+            <div className="flex items-center justify-between pb-4 border-b border-[#222222]">
+              <div className="flex items-center space-x-2.5">
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500/20 to-teal-500/20 border border-emerald-500/30 flex items-center justify-center">
+                  <Sparkles className="w-4 h-4 text-emerald-400" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-white flex items-center space-x-2">
+                    <span>What are we building today?</span>
+                    <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                      Gemini Powered
+                    </span>
+                  </h2>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    For <span className="text-zinc-200 font-semibold">{activeBand?.name}</span>. Enter a rough sketch, feature wish-list, or user problem.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => !isGeneratingSketch && setIsSketchModalOpen(false)}
+                disabled={isGeneratingSketch}
+                className="text-zinc-400 hover:text-white text-sm p-1 rounded-lg hover:bg-[#1a1a1a] transition-colors disabled:opacity-30"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-zinc-300 mb-1.5 flex items-center justify-between">
+                  <span>Describe your concept or sketch</span>
+                  <span className="text-[10px] text-zinc-500 font-mono">
+                    Markdown / Natural language
+                  </span>
+                </label>
+                <textarea
+                  value={sketchInput}
+                  onChange={(e) => setSketchInput(e.target.value)}
+                  placeholder="e.g. A real-time crypto portfolio tracker and alert system with wallet connection, automated price divergence alerts, simulated trade backtesting, and Telegram notifications..."
+                  rows={6}
+                  disabled={isGeneratingSketch}
+                  className="w-full bg-[#141414] border border-[#282828] rounded-xl p-3.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/30 leading-relaxed resize-none disabled:opacity-50"
+                  autoFocus
+                />
+              </div>
+
+              {/* Quick inspiration chips */}
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">
+                  Quick Starter Ideas:
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Realtime crypto arbitrage tracker with price alerts & wallet connect',
+                    'Autonomous customer support agent synced with Notion & Zendesk',
+                    'Collaborative design sprint canvas with voting dots & Figma export',
+                    'Developer observability platform tracking microservice latency anomalies',
+                  ].map((idea, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={isGeneratingSketch}
+                      onClick={() => setSketchInput(idea)}
+                      className="px-2.5 py-1 rounded-lg bg-[#181818] hover:bg-[#222222] border border-[#2a2a2a] hover:border-emerald-500/40 text-[11px] text-zinc-300 hover:text-white transition-all text-left truncate max-w-full"
+                    >
+                      {idea}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {sketchError && (
+                <div className="p-3 rounded-lg bg-red-950/40 border border-red-800/40 text-xs text-red-300">
+                  {sketchError}
+                </div>
+              )}
+
+              <div className="p-3 rounded-xl bg-[#141414] border border-[#222222] text-xs text-zinc-400 space-y-1">
+                <div className="font-semibold text-zinc-300 flex items-center space-x-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>What Gemini will generate for you:</span>
+                </div>
+                <ul className="grid grid-cols-2 gap-1.5 text-[11px] pt-1 pl-4 list-disc text-zinc-400">
+                  <li>Structured PRD (Problem, Audience, Scope)</li>
+                  <li>Living Requirements Table (FR-001..FR-005)</li>
+                  <li>Visual PRD Lineage Graph</li>
+                  <li>Interactive System Architecture Canvas</li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[#222222] flex items-center justify-between">
+              <span className="text-[11px] text-zinc-500 flex items-center space-x-1">
+                <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-[#181818] border border-[#2a2a2a] rounded text-zinc-400">
+                  ESC
+                </kbd>
+                <span>to cancel</span>
+              </span>
+
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => setIsSketchModalOpen(false)}
+                  disabled={isGeneratingSketch}
+                  className="px-4 py-2 rounded-lg bg-[#181818] hover:bg-[#222222] text-xs font-semibold text-zinc-300 disabled:opacity-40"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleGenerateFromSketch}
+                  disabled={isGeneratingSketch || !sketchInput.trim()}
+                  className="px-5 py-2 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black font-bold text-xs flex items-center space-x-2 shadow-lg shadow-emerald-500/20 disabled:opacity-40 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                >
+                  {isGeneratingSketch ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Generating with Gemini...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Synthesize Project</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

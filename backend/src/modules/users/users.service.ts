@@ -19,21 +19,43 @@ export class UsersService {
   /**
    * Upserts a user record from GitHub OAuth data.
    * Creates user if not found, updates if exists.
+   * Guarantees that the username matches GitHub username, disambiguating if collided.
    */
   async upsertFromGitHub(data: UpsertFromGitHubData): Promise<User> {
-    return this.prisma.user.upsert({
+    // 1. Check if user already exists by githubId
+    const existingByGithub = await this.prisma.user.findUnique({
       where: { githubId: data.githubId },
-      create: {
+    });
+
+    if (existingByGithub) {
+      return this.prisma.user.update({
+        where: { id: existingByGithub.id },
+        data: {
+          username: data.username,
+          displayName: data.displayName || data.username,
+          email: data.email,
+          avatarUrl: data.avatarUrl,
+          githubToken: data.githubToken,
+        },
+      });
+    }
+
+    // 2. Check if username is already taken by someone else
+    let finalUsername = data.username;
+    const existingByUsername = await this.prisma.user.findUnique({
+      where: { username: finalUsername },
+    });
+
+    if (existingByUsername && existingByUsername.githubId !== data.githubId) {
+      // Username exists for a different user (e.g. seeded dev user), suffix it
+      finalUsername = `${data.username}-${data.githubId.slice(-4)}`;
+    }
+
+    return this.prisma.user.create({
+      data: {
         githubId: data.githubId,
-        username: data.username,
-        displayName: data.displayName,
-        email: data.email,
-        avatarUrl: data.avatarUrl,
-        githubToken: data.githubToken,
-      },
-      update: {
-        username: data.username,
-        displayName: data.displayName,
+        username: finalUsername,
+        displayName: data.displayName || data.username,
         email: data.email,
         avatarUrl: data.avatarUrl,
         githubToken: data.githubToken,

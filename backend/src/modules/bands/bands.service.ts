@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { BandMemberRole } from '@prisma/client';
+import { SIGNATURE_COLOR_PALETTE, nextSignatureColor } from '../../common/signature-colors';
 import type { CreateBandDto } from './dto/create-band.dto';
 import type { UpdateBandDto } from './dto/update-band.dto';
 
@@ -66,6 +67,8 @@ export class BandsService {
             create: {
               userId: creatorId,
               role: BandMemberRole.ADMIN,
+              // Creator is the first member: they get the first palette color.
+              signatureColor: SIGNATURE_COLOR_PALETTE[0],
             },
           },
         },
@@ -99,12 +102,15 @@ export class BandsService {
   }
 
   /**
-   * Get all bands the user is a member of.
+   * Get all bands the user is a member of (or created).
    */
   async getUserBands(userId: string) {
     return this.prisma.band.findMany({
       where: {
-        memberships: { some: { userId } },
+        OR: [
+          { memberships: { some: { userId } } },
+          { creatorId: userId },
+        ],
       },
       include: {
         memberships: {
@@ -130,6 +136,8 @@ export class BandsService {
     if (!membership) {
       throw new ForbiddenException('You are not a member of this Band');
     }
+
+    await this.ensureSignatureColors(bandId);
 
     return this.prisma.band.findUniqueOrThrow({
       where: { id: bandId },
@@ -185,8 +193,9 @@ export class BandsService {
       throw new ConflictException('You are already a member of this Band');
     }
 
+    const signatureColor = await this.nextColorForBand(band.id);
     const membership = await this.prisma.bandMembership.create({
-      data: { userId, bandId: band.id, role: BandMemberRole.MEMBER },
+      data: { userId, bandId: band.id, role: BandMemberRole.MEMBER, signatureColor },
     });
 
     this.logger.log(`User ${userId} joined Band ${band.name}`);
@@ -212,6 +221,8 @@ export class BandsService {
   async getBandMembers(bandId: string, requestingUserId: string) {
     await this.requireMembership(bandId, requestingUserId);
 
+    await this.ensureSignatureColors(bandId);
+
     return this.prisma.bandMembership.findMany({
       where: { bandId },
       include: {
@@ -226,6 +237,94 @@ export class BandsService {
         },
       },
       orderBy: [{ role: 'asc' }, { joinedAt: 'asc' }],
+    });
+  }
+
+  /**
+   * Compute the next free signature color for a new member of this Band.
+   */
+  async nextColorForBand(bandId: string): Promise<string> {
+    const members = await this.prisma.bandMembership.findMany({
+      where: { bandId },
+      select: { signatureColor: true },
+    });
+    return nextSignatureColor(members.map((m) => m.signatureColor));
+  }
+
+  /**
+   * Idempotent backfill for legacy memberships: assigns a signature color to
+   * any member that does not have one yet, preserving existing colors.
+   */
+  async ensureSignatureColors(bandId: string) {
+    const members = await this.prisma.bandMembership.findMany({
+      where: { bandId },
+      select: { id: true, signatureColor: true },
+      orderBy: { joinedAt: 'asc' },
+    });
+
+    const taken = new Set(
+      members
+        .map((m) => m.signatureColor?.toLowerCase())
+        .filter((c): c is string => typeof c === 'string'),
+    );
+
+    const updates: Promise<unknown>[] = [];
+    for (const member of members) {
+      if (!member.signatureColor) {
+        const color = nextSignatureColor([...taken]);
+        taken.add(color.toLowerCase());
+        updates.push(
+          this.prisma.bandMembership.update({
+            where: { id: member.id },
+            data: { signatureColor: color },
+          }),
+        );
+      }
+    }
+
+    if (updates.length > 0) {
+      await Promise.all(updates);
+      this.logger.log(`Assigned ${updates.length} signature color(s) in Band ${bandId}`);
+    }
+  }
+
+  /**
+   * Update a member's signature color. A member may change their own color;
+   * Band Admins may change any member's. Colors are unique per Band.
+   */
+  async updateSignatureColor(
+    bandId: string,
+    requestingUserId: string,
+    targetUserId: string,
+    color: string,
+  ) {
+    const requester = await this.requireMembership(bandId, requestingUserId);
+    if (requestingUserId !== targetUserId && requester.role !== BandMemberRole.ADMIN) {
+      throw new ForbiddenException('You can only change your own signature color');
+    }
+
+    const target = await this.prisma.bandMembership.findUnique({
+      where: { userId_bandId: { userId: targetUserId, bandId } },
+    });
+    if (!target) {
+      throw new NotFoundException('Member not found in this Band');
+    }
+
+    const conflict = await this.prisma.bandMembership.findFirst({
+      where: {
+        bandId,
+        signatureColor: color,
+        NOT: { userId: targetUserId },
+      },
+      select: { id: true },
+    });
+    if (conflict) {
+      throw new ConflictException('That signature color is already taken in this Band');
+    }
+
+    return this.prisma.bandMembership.update({
+      where: { id: target.id },
+      data: { signatureColor: color },
     });
   }
 
@@ -256,6 +355,36 @@ export class BandsService {
     return this.prisma.bandMembership.update({
       where: { userId_bandId: { userId: targetUserId, bandId } },
       data: { role },
+    });
+  }
+
+  /**
+   * Delete a Band and all associated data (Admin only).
+   * Note: Friday Core cannot be deleted.
+   */
+  async deleteBand(bandId: string, requestingUserId: string) {
+    const band = await this.prisma.band.findUnique({
+      where: { id: bandId },
+    });
+    if (!band) {
+      throw new NotFoundException('Band not found');
+    }
+
+    if (band.slug === 'friday-core' || band.name.toLowerCase() === 'friday core') {
+      throw new ForbiddenException('Friday Core workspace is protected and cannot be deleted');
+    }
+
+    await this.requireAdmin(bandId, requestingUserId);
+
+    return this.prisma.$transaction(async (tx) => {
+      // Clean up relations without automatic foreign key CASCADE if any
+      await tx.notification.deleteMany({ where: { bandId } });
+      await tx.projectRelationship.deleteMany({ where: { bandId } });
+      await tx.aiJob.deleteMany({ where: { bandId } });
+
+      return tx.band.delete({
+        where: { id: bandId },
+      });
     });
   }
 

@@ -32,14 +32,22 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-inconsolata), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-weight: 400;
   font-size: 14px;
   line-height: 1.5;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-.font-inconsolata {
-  font-family: var(--font-inconsolata), monospace;
+.font-sans,
+.font-inter {
+  font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+.font-inconsolata,
+.font-editor,
+.font-mono {
+  font-family: var(--font-inconsolata), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 /* Custom scrollbars */

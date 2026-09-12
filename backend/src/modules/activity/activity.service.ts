@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import type { ActivityType, ArtifactType } from '@prisma/client';
+import { bandUserSelect, flattenAuthor } from '../../common/signature-colors';
 
 export interface RecordActivityOptions {
   bandId: string;
@@ -41,9 +42,7 @@ export class ActivityService {
       this.prisma.activity.findMany({
         where: { bandId },
         include: {
-          user: {
-            select: { id: true, username: true, displayName: true, avatarUrl: true },
-          },
+          user: bandUserSelect(bandId),
         },
         orderBy: { createdAt: 'desc' },
         skip,
@@ -52,8 +51,10 @@ export class ActivityService {
       this.prisma.activity.count({ where: { bandId } }),
     ]);
 
+    const data = activities.map((a) => ({ ...a, user: flattenAuthor(a.user) }));
+
     return {
-      data: activities,
+      data,
       total,
       page,
       limit,
