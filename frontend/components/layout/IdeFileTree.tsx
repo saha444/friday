@@ -16,8 +16,11 @@ import {
   Copy,
   Check,
   Layers,
+  ExternalLink,
+  RefreshCw,
 } from 'lucide-react';
 import { useWorkspaceStore, WorkspaceTab } from '../../lib/store';
+import { api } from '../../lib/api';
 
 interface FileNode {
   name: string;
@@ -100,6 +103,53 @@ const DEFAULT_REPO_TREE: FileNode[] = [
   { name: 'tech-stack.md', path: 'tech-stack.md', type: 'file' },
 ];
 
+function buildTreeFromGitItems(items: Array<{ path: string; type: 'blob' | 'tree' }>): FileNode[] {
+  const root: { [key: string]: any } = {};
+
+  for (const item of items) {
+    if (!item.path || item.path.startsWith('.git/')) continue;
+    const parts = item.path.split('/');
+    let current = root;
+
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const isLast = i === parts.length - 1;
+      const currentPath = parts.slice(0, i + 1).join('/');
+
+      if (!current[part]) {
+        current[part] = {
+          name: part,
+          path: currentPath,
+          type: isLast && item.type === 'blob' ? 'file' : 'folder',
+          childrenMap: {},
+        };
+      }
+      current = current[part].childrenMap;
+    }
+  }
+
+  function mapToArray(obj: any): FileNode[] {
+    const list: FileNode[] = Object.values(obj).map((node: any) => {
+      const result: FileNode = {
+        name: node.name,
+        path: node.path,
+        type: node.type,
+      };
+      if (node.type === 'folder') {
+        result.children = mapToArray(node.childrenMap);
+      }
+      return result;
+    });
+
+    return list.sort((a, b) => {
+      if (a.type === b.type) return a.name.localeCompare(b.name);
+      return a.type === 'folder' ? -1 : 1;
+    });
+  }
+
+  return mapToArray(root);
+}
+
 interface IdeFileTreeProps {
   width?: number;
 }
@@ -118,6 +168,8 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
     'backend/src': true,
     'backend/src/modules': true,
     frontend: true,
+    src: true,
+    app: true,
   });
 
   const [copiedCode, setCopiedCode] = useState(false);
@@ -137,6 +189,76 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 2000);
     }
+  }
+
+  const [connectedRepo, setConnectedRepo] = useState<any | null>(null);
+  const [branches, setBranches] = useState<any[]>([]);
+  const [selectedBranch, setSelectedBranch] = useState<string>('main');
+  const [gitTree, setGitTree] = useState<FileNode[]>([]);
+  const [isLoadingTree, setIsLoadingTree] = useState(false);
+
+  React.useEffect(() => {
+    if (!activeBand) return;
+    loadRepoData();
+  }, [activeBand]);
+
+  async function fetchTree(branchName?: string) {
+    if (!activeBand) return;
+    setIsLoadingTree(true);
+    try {
+      const branch = branchName || selectedBranch || 'main';
+      const items = await api.get(`/github/bands/${activeBand.id}/tree?ref=${encodeURIComponent(branch)}`);
+      if (Array.isArray(items) && items.length > 0) {
+        const built = buildTreeFromGitItems(items);
+        setGitTree(built);
+        setExpandedFolders((prev) => {
+          const next = { ...prev };
+          for (const node of built) {
+            if (node.type === 'folder') {
+              next[node.path] = true;
+              if (node.children) {
+                for (const child of node.children) {
+                  if (child.type === 'folder') {
+                    next[child.path] = true;
+                  }
+                }
+              }
+            }
+          }
+          return next;
+        });
+      } else {
+        setGitTree([]);
+      }
+    } catch {
+      setGitTree([]);
+    } finally {
+      setIsLoadingTree(false);
+    }
+  }
+
+  async function loadRepoData() {
+    if (!activeBand) return;
+    try {
+      const repo = await api.get(`/github/bands/${activeBand.id}/repository`).catch(() => null);
+      setConnectedRepo(repo);
+      if (repo) {
+        const defBranch = repo.defaultBranch || 'main';
+        setSelectedBranch(defBranch);
+        const b = await api.get(`/github/bands/${activeBand.id}/branches`).catch(() => []);
+        setBranches(b || []);
+        await fetchTree(defBranch);
+      } else {
+        setGitTree([]);
+      }
+    } catch {
+      setGitTree([]);
+    }
+  }
+
+  function handleBranchChange(b: string) {
+    setSelectedBranch(b);
+    fetchTree(b);
   }
 
   const pinnedArtifacts: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }> = [
@@ -247,13 +369,65 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
 
         {/* IDE Files Explorer Tree */}
         <div className="border-t border-[#1a1a1a] pt-3">
-          <div className="flex items-center justify-between px-3.5 pb-1.5">
-            <span className="text-xs font-bold text-zinc-500 uppercase tracking-wider">
-              Repository Files
-            </span>
+          <div className="flex items-center justify-between px-3.5 pb-2">
+            <div className="flex items-center space-x-1.5">
+              <span className="text-xs font-bold text-zinc-500 uppercase tracking-wider">
+                Repository Files
+              </span>
+              {isLoadingTree && <RefreshCw className="w-3 h-3 text-zinc-500 animate-spin" />}
+            </div>
+            {connectedRepo ? (
+              <button
+                onClick={() => setActiveTab('traceability')}
+                className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 px-1.5 py-0.5 rounded border border-emerald-500/20 truncate max-w-[120px] transition-colors"
+                title={`Connected: ${connectedRepo.fullName} (Click to open Git & Traceability)`}
+              >
+                {connectedRepo.name || connectedRepo.fullName}
+              </button>
+            ) : (
+              <button
+                onClick={() => setActiveTab('traceability')}
+                className="text-[10px] text-zinc-400 hover:text-white flex items-center space-x-1 transition-colors"
+                title="Connect GitHub App repo"
+              >
+                <GitBranch className="w-3 h-3" />
+                <span>Connect</span>
+              </button>
+            )}
           </div>
 
-          <div className="py-1">{renderTree(DEFAULT_REPO_TREE)}</div>
+          {/* Branch selector if repo is connected */}
+          {connectedRepo && branches.length > 0 && (
+            <div className="px-3 pb-2">
+              <div className="flex items-center justify-between space-x-1.5 bg-[#121212] border border-[#262626] rounded px-2 py-1 text-xs text-zinc-300">
+                <div className="flex items-center space-x-1.5 flex-1 min-w-0">
+                  <GitBranch className="w-3 h-3 text-zinc-400 shrink-0" />
+                  <select
+                    value={selectedBranch}
+                    onChange={(e) => handleBranchChange(e.target.value)}
+                    className="bg-transparent text-xs text-zinc-200 outline-none w-full cursor-pointer truncate"
+                  >
+                    {branches.map((b) => (
+                      <option key={b.name} value={b.name} className="bg-[#141414] text-zinc-200">
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  onClick={() => fetchTree()}
+                  className="text-zinc-500 hover:text-white p-0.5 transition-colors"
+                  title="Refresh Repository Files"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isLoadingTree ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="py-1">
+            {renderTree(connectedRepo && gitTree.length > 0 ? gitTree : DEFAULT_REPO_TREE)}
+          </div>
         </div>
       </div>
     </aside>

@@ -38,6 +38,7 @@ interface WorkspaceState {
   isRightPanelOpen: boolean;
   isLeftExplorerOpen: boolean;
   activeChannelId: string | null;
+  inspectionContext: CodeInspectionContext | null;
 
   setUser: (user: User | null) => void;
   setBands: (bands: Band[]) => void;
@@ -49,6 +50,15 @@ interface WorkspaceState {
   toggleRightPanel: () => void;
   toggleLeftExplorer: () => void;
   setActiveChannelId: (id: string | null) => void;
+  setInspectionContext: (ctx: CodeInspectionContext | null) => void;
+}
+
+export interface CodeInspectionContext {
+  type: 'commit' | 'pr';
+  id: string; // sha or pr number
+  title: string;
+  author?: string;
+  files?: Array<{ filename: string; patch?: string; status: string; additions?: number; deletions?: number }>;
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set) => ({
@@ -62,6 +72,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   isRightPanelOpen: true,
   isLeftExplorerOpen: true,
   activeChannelId: null,
+  inspectionContext: null,
 
   setUser: (user) => set({ user }),
   setBands: (bands) => set({ bands }),
@@ -80,5 +91,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   toggleRightPanel: () => set((state) => ({ isRightPanelOpen: !state.isRightPanelOpen })),
   toggleLeftExplorer: () => set((state) => ({ isLeftExplorerOpen: !state.isLeftExplorerOpen })),
   setActiveChannelId: (activeChannelId) => set({ activeChannelId }),
+  setInspectionContext: (inspectionContext) => set({ inspectionContext }),
 }));
 

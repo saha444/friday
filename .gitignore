@@ -56,3 +56,7 @@ backend/prisma/dev.db-journal
 # Sentry
 .sentryclirc
 
+# ngrok Traffic Policy (contains secrets)
+*policy.yml
+*policy.yaml
+

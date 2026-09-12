@@ -22,7 +22,6 @@ export default function BandTopBar() {
     toggleLeftExplorer,
     isRightPanelOpen,
     toggleRightPanel,
-    setIsHomeView,
   } = useWorkspaceStore();
 
   const { isConnected } = useRealtimeCollaboration();
@@ -42,18 +41,8 @@ export default function BandTopBar() {
 
   return (
     <header className="h-11 border-b border-[#1a1a1a] bg-[#000000] px-3.5 flex items-center justify-between select-none z-20 shrink-0 font-inconsolata">
-      {/* Left: Logo & Breadcrumbs */}
-      <div className="flex items-center space-x-3">
-        {/* Friday "fri" Logo */}
-        <div
-          onClick={() => setIsHomeView(true)}
-          className="flex items-center space-x-0.5 cursor-pointer group hover:opacity-85 transition-opacity mr-1 select-none"
-          title="Home"
-        >
-          <span className="font-inconsolata font-black text-2xl tracking-tighter text-white">fri</span>
-          <span className="w-1.5 h-1.5 rounded-full bg-[#C4B5FD] shadow-[0_0_8px_#C4B5FD] mt-0.5" />
-        </div>
-
+      {/* Left: Breadcrumbs & Explorer Toggle */}
+      <div className="flex items-center space-x-2">
         <button
           onClick={toggleLeftExplorer}
           title={isLeftExplorerOpen ? 'Hide File Explorer' : 'Show File Explorer'}

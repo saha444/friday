@@ -7,8 +7,9 @@ export class ConnectRepositoryDto {
   @IsString()
   repo!: string;
 
+  @IsOptional()
   @IsString()
-  githubToken!: string; // User's personal GitHub token (to verify access)
+  githubToken?: string; // User's personal GitHub token (to verify access)
 
   @IsOptional()
   @IsNumber()

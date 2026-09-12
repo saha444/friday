@@ -2,6 +2,8 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
+  Delete,
   Body,
   Param,
   Query,
@@ -43,6 +45,27 @@ export class GithubController {
   }
 
   /**
+   * Update / switch connected GitHub repository for a Band.
+   */
+  @Patch('bands/:bandId/repository')
+  updateRepository(
+    @Param('bandId') bandId: string,
+    @Body() dto: ConnectRepositoryDto,
+    @CurrentUser() user: User,
+  ) {
+    dto.githubToken = dto.githubToken || user.githubToken || '';
+    return this.githubService.connectRepository(bandId, dto);
+  }
+
+  /**
+   * Disconnect GitHub repository from a Band.
+   */
+  @Delete('bands/:bandId/repository')
+  disconnectRepository(@Param('bandId') bandId: string) {
+    return this.githubService.disconnectRepository(bandId);
+  }
+
+  /**
    * Get repository info for a Band.
    */
   @Get('bands/:bandId/repository')
@@ -66,12 +89,13 @@ export class GithubController {
    * Get file content.
    */
   @Get('bands/:bandId/file')
-  getFileContent(
+  async getFileContent(
     @Param('bandId') bandId: string,
     @Query('path') filePath: string,
     @Query('ref') ref?: string,
   ) {
-    return this.githubService.getFileContent(bandId, filePath, ref);
+    const content = await this.githubService.getFileContent(bandId, filePath, ref);
+    return { content, path: filePath };
   }
 
   /**
@@ -95,6 +119,28 @@ export class GithubController {
   }
 
   /**
+   * Get recursive repository tree.
+   */
+  @Get('bands/:bandId/tree')
+  getTree(
+    @Param('bandId') bandId: string,
+    @Query('ref') ref?: string,
+  ) {
+    return this.githubService.getRepositoryTree(bandId, ref);
+  }
+
+  /**
+   * Get single commit details with file diffs.
+   */
+  @Get('bands/:bandId/commits/:sha')
+  getCommitDetail(
+    @Param('bandId') bandId: string,
+    @Param('sha') sha: string,
+  ) {
+    return this.githubService.getCommitDetail(bandId, sha);
+  }
+
+  /**
    * Get Pull Requests.
    */
   @Get('bands/:bandId/pulls')
@@ -103,6 +149,17 @@ export class GithubController {
     @Query('state') state: 'open' | 'closed' | 'all' = 'open',
   ) {
     return this.githubService.getPullRequests(bandId, state);
+  }
+
+  /**
+   * Get single Pull Request details with file diffs.
+   */
+  @Get('bands/:bandId/pulls/:prNumber')
+  getPullRequestDetail(
+    @Param('bandId') bandId: string,
+    @Param('prNumber') prNumber: string,
+  ) {
+    return this.githubService.getPullRequestDetail(bandId, parseInt(prNumber, 10));
   }
 
   /**
