@@ -267,11 +267,16 @@ export class CanvasService {
       return draftRow;
     });
 
+    // The full page state is broadcast so other members apply the change
+    // directly over the websocket — no REST re-fetch, no page refresh.
     this.eventsGateway.emitToBand(bandId, 'canvas:page-state-synced', {
       pageId,
       revision: draft.revision,
       updatedBy: userId,
       at: new Date().toISOString(),
+      nodes,
+      edges,
+      ...(viewport ? { viewport } : {}),
     });
 
     return { pageId, revision: draft.revision, savedAt: draft.savedAt };
@@ -461,12 +466,14 @@ export class CanvasService {
   async restoreVersion(bandId: string, userId: string, versionId: string) {
     await this.assertAccess(bandId, userId, 'MEMBER');
 
+    let restoredSnapshot: CanvasSnapshot | null = null;
     const result = await this.prisma.$transaction(async (tx) => {
       const version = await tx.canvasVersion.findFirst({
         where: { id: versionId, bandId },
       });
       if (!version) throw new NotFoundException('Version not found');
       const snapshot = version.snapshot as unknown as CanvasSnapshot;
+      restoredSnapshot = snapshot;
 
       const current = await this.buildSnapshot(bandId, tx);
       let preRestoreId: string | null = null;
@@ -575,9 +582,12 @@ export class CanvasService {
       return { versionId: version.id, versionNumber: version.versionNumber, name: version.name, preRestoreId };
     });
 
+    // Include the restored snapshot so other members apply it straight from
+    // the websocket instead of re-fetching the whole canvas.
     this.eventsGateway.emitToBand(bandId, 'canvas:restored', {
       versionId: result.versionId,
       restoredBy: userId,
+      snapshot: restoredSnapshot,
     });
 
     return result;

@@ -140,7 +140,21 @@ describe('CanvasService', () => {
     });
     expect(mockPrisma.canvasEdge.createMany).toHaveBeenCalledTimes(1);
     expect(result.revision).toBe(4);
-    expect(mockEvents.emitToBand).toHaveBeenCalledWith('band-1', 'canvas:page-state-synced', expect.objectContaining({ pageId: 'page-1', updatedBy: 'u1' }));
+    // The broadcast carries the full page state so other members apply it
+    // over the websocket instead of re-fetching.
+    expect(mockEvents.emitToBand).toHaveBeenCalledWith(
+      'band-1',
+      'canvas:page-state-synced',
+      expect.objectContaining({
+        pageId: 'page-1',
+        updatedBy: 'u1',
+        nodes: [
+          expect.objectContaining({ id: 'n1' }),
+          expect.objectContaining({ id: 'n2' }),
+        ],
+        edges: [expect.objectContaining({ id: 'e1' })],
+      }),
+    );
   });
 
   // ─── Versions ──────────────────────────────────────────────────────────────

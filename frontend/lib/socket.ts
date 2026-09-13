@@ -123,13 +123,18 @@ export function useRealtimeCollaboration() {
     };
   }, [activeBand]);
 
-  // Join room when activeBand changes
+  // Join the active band's room (and leave the previous one on switch) so
+  // presence, cursors and canvas sync only target the current Band.
+  const prevBandIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!activeBand) return;
     const socket = getSocket();
+    const next = activeBand?.id ?? null;
+    const prev = prevBandIdRef.current;
     if (socket.connected) {
-      socket.emit('join:band', { bandId: activeBand.id });
+      if (prev && prev !== next) socket.emit('leave:band', { bandId: prev });
+      if (next) socket.emit('join:band', { bandId: next });
     }
+    prevBandIdRef.current = next;
   }, [activeBand]);
 
   function dismissToast(id: string) {

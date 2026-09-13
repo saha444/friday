@@ -166,4 +166,44 @@ export interface VersionCompareResult {
 export interface PresenceMember {
   userId: string;
   username: string;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+  /** Band-scoped signature color (PRD §16). */
+  color?: string | null;
+}
+
+/** Live cursor position relayed through the `canvas:cursor` socket event. */
+export interface CursorInfo {
+  bandId: string;
+  pageId: string;
+  /** Flow coordinates; null when the pointer left the canvas. */
+  x: number | null;
+  y: number | null;
+  userId: string;
+  name: string;
+  color: string;
+  avatarUrl: string | null;
+}
+
+/** Full page state broadcast on `canvas:page-state-synced`. */
+export interface RemotePageStatePayload {
+  pageId: string;
+  revision: number;
+  updatedBy: string;
+  at: string;
+  nodes: CanvasNodeRow[];
+  edges: CanvasEdgeRow[];
+  viewport?: { x: number; y: number; zoom: number } | null;
+}
+
+/**
+ * Soft node-edit lock (Figma-style): while a member is actively editing a
+ * node, other members are read-only on it. Broadcast on `canvas:node-locks`.
+ */
+export interface NodeLockInfo {
+  nodeId: string;
+  userId: string;
+  name: string;
+  color: string;
+  avatarUrl: string | null;
 }

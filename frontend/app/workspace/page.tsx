@@ -17,6 +17,7 @@ import TraceabilityView from '../../components/views/TraceabilityView';
 import CanvasView from '../../components/canvas/CanvasView';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
+import { useRealtimeCollaboration } from '../../lib/socket';
 
 export default function WorkspacePage() {
   const {
@@ -33,6 +34,11 @@ export default function WorkspacePage() {
     isLeftExplorerOpen,
     isRightPanelOpen,
   } = useWorkspaceStore();
+
+  // Keeps the socket in the active band's room (presence, live cursors,
+  // canvas sync) and surfaces live event toasts. Must stay mounted for the
+  // whole workspace — no other component emits join:band.
+  useRealtimeCollaboration();
 
   const [loading, setLoading] = useState(true);
 

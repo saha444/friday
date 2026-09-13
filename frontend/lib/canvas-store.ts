@@ -6,6 +6,7 @@ import type {
   CanvasPageRow,
   CanvasStatePayload,
   CanvasVersionSummary,
+  NodeLockInfo,
   PresenceMember,
 } from './canvas-types';
 
@@ -31,6 +32,8 @@ interface CanvasState {
   saveError: boolean;
 
   presence: PresenceMember[];
+  /** Active node-edit locks (who is currently editing which node). */
+  nodeLocks: NodeLockInfo[];
   vcOpen: boolean;
   versions: CanvasVersionSummary[];
   versionsLoading: boolean;
@@ -47,10 +50,17 @@ interface CanvasState {
   deletePage: (bandId: string, pageId: string) => Promise<void>;
 
   syncPage: (bandId: string, pageId: string, payload: PageSyncPayload) => Promise<boolean>;
+  /**
+   * Replaces the node/edge rows for a single page in the in-memory canvas
+   * (used by realtime sync). Deliberately does NOT bump `dataVersion`, so it
+   * never forces the store→React-Flow effect; the caller drives the render.
+   */
+  updatePageRows: (pageId: string, nodes: CanvasNodeRow[], edges: CanvasEdgeRow[]) => void;
   markDirty: () => void;
   clearSaveError: () => void;
 
   setPresence: (members: PresenceMember[]) => void;
+  setNodeLocks: (locks: NodeLockInfo[]) => void;
   setVcOpen: (open: boolean) => void;
   loadVersions: (bandId: string, search?: string) => Promise<void>;
   refreshVersions: (bandId: string) => Promise<void>;
@@ -67,6 +77,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   saveError: false,
 
   presence: [],
+  nodeLocks: [],
   vcOpen: false,
   versions: [],
   versionsLoading: false,
@@ -144,10 +155,24 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
     }
   },
 
+  updatePageRows: (pageId, nodes, edges) => {
+    set((s) => {
+      if (!s.canvas) return {};
+      return {
+        canvas: {
+          ...s.canvas,
+          nodes: [...s.canvas.nodes.filter((n) => n.pageId !== pageId), ...nodes],
+          edges: [...s.canvas.edges.filter((e) => e.pageId !== pageId), ...edges],
+        },
+      };
+    });
+  },
+
   markDirty: () => set({ dirty: true, saveError: false }),
   clearSaveError: () => set({ saveError: false }),
 
   setPresence: (members) => set({ presence: members }),
+  setNodeLocks: (locks) => set({ nodeLocks: locks }),
   setVcOpen: (open) => set({ vcOpen: open }),
 
   loadVersions: async (bandId, search) => {

@@ -46,11 +46,25 @@ import {
 import { api } from '../../lib/api';
 import { getSocket } from '../../lib/socket';
 import { useWorkspaceStore } from '../../lib/store';
-import { useCanvasStore, newId, type PageSyncPayload } from '../../lib/canvas-store';
-import type { CanvasNodeRow, CanvasNodeType } from '../../lib/canvas-types';
+import {
+  useCanvasStore,
+  newId,
+  type PageSyncPayload,
+} from '../../lib/canvas-store';
+import type {
+  CanvasEdgeRow,
+  CanvasNodeRow,
+  CanvasNodeType,
+  CanvasSnapshot,
+  NodeLockInfo,
+  PresenceMember,
+  RemotePageStatePayload,
+} from '../../lib/canvas-types';
 import { canvasNodeTypes, NODE_DEFAULT_SIZES } from './nodes';
 import { CanvasNodeContext, type CanvasNodeActions } from './nodes/node-context';
 import CanvasToolbar, { setDragPayload, getDragPayload } from './CanvasToolbar';
+import CursorsOverlay from './CursorsOverlay';
+import NodeLockOverlay from './NodeLockOverlay';
 import { FLOW_TEMPLATES, FLOW_SLOT } from './flowchart-templates';
 import VersionControlPanel from './VersionControlPanel';
 import VersionDiffView from './VersionDiffView';
@@ -59,6 +73,9 @@ import VersionDiffView from './VersionDiffView';
 
 /** Window event asking the VC panel to open the save-version modal. */
 const OPEN_SAVE_VERSION_EVENT = 'friday:open-save-version';
+
+/** Cursor broadcast throttle — ~25 Hz is smooth enough and keeps the wire quiet. */
+const CURSOR_INTERVAL_MS = 40;
 
 function openSaveVersionModal() {
   window.dispatchEvent(new CustomEvent(OPEN_SAVE_VERSION_EVENT));
@@ -81,15 +98,16 @@ function rowToNode(row: CanvasNodeRow): Node {
   };
 }
 
-function nodeToRow(n: Node, pageId: string) {
+function nodeToRow(n: Node, pageId: string, bandId: string): CanvasNodeRow {
   const data: Record<string, any> = {};
   for (const [k, v] of Object.entries(n.data || {})) {
     if (!k.startsWith('_')) data[k] = v;
   }
   return {
     id: n.id,
-    type: n.type as CanvasNodeType,
+    bandId,
     pageId,
+    type: n.type as CanvasNodeType,
     title: (n.data?.title as string) || '',
     x: Math.round(n.position.x),
     y: Math.round(n.position.y),
@@ -102,15 +120,37 @@ function nodeToRow(n: Node, pageId: string) {
   };
 }
 
-function edgeToRow(e: Edge, pageId: string) {
+function edgeToRow(e: Edge, pageId: string, bandId: string): CanvasEdgeRow {
   return {
     id: e.id,
+    bandId,
     pageId,
     source: e.source,
     target: e.target,
     label: (e.label as string) || null,
     relation: (e.data?.relation as string) || null,
     data: (e.data as Record<string, any>) || {},
+  };
+}
+
+/** Canvas edge row → React Flow edge (shared by load, remote sync and merge). */
+function rowToEdge(e: {
+  id: string;
+  source: string;
+  target: string;
+  label?: string | null;
+  relation?: string | null;
+  data?: Record<string, any> | null;
+}): Edge {
+  return {
+    id: e.id,
+    source: e.source,
+    target: e.target,
+    label: e.label || undefined,
+    animated: false,
+    style: { stroke: '#52525b', strokeWidth: 1.5 },
+    markerEnd: { type: 'arrowclosed' as any, width: 16, height: 16, color: '#71717a' },
+    data: { relation: e.relation ?? null },
   };
 }
 
@@ -142,6 +182,8 @@ function CanvasViewInner() {
     saveError,
     presence,
     setPresence,
+    nodeLocks,
+    setNodeLocks,
     vcOpen,
     setVcOpen,
     loadVersions,
@@ -172,7 +214,16 @@ function CanvasViewInner() {
   const nodesRef = useRef<Node[]>(nodes);
   const edgesRef = useRef<Edge[]>(edges);
   const activePageIdRef = useRef<string | null>(activePageId);
-  const lastSyncedVersionRef = useRef(0);
+  /**
+   * IDs of nodes/edges I have modified since my last successful save. When a
+   * teammate's page-state broadcast arrives, these entries win over the
+   * remote version (per-node last-write-wins); everything else takes the
+   * remote value. Cleared on every successful save.
+   */
+  const dirtyIdsRef = useRef<Set<string>>(new Set());
+  const markDirtyIds = useCallback((ids: Iterable<string>) => {
+    for (const id of ids) dirtyIdsRef.current.add(id);
+  }, []);
 
   // Keep refs current for use inside debounced save callbacks
   useEffect(() => {
@@ -207,22 +258,14 @@ function CanvasViewInner() {
   // ── Sync store rows → React Flow state (on page change or remote reload) ──
   useEffect(() => {
     if (!canvas || !activePageId) return;
-    // Skip if local edits are pending (my unsaved state wins)
-    if (dirtyRef.current && lastSyncedVersionRef.current === dataVersion) return;
-    lastSyncedVersionRef.current = dataVersion;
+    // Skip while local unsaved edits are pending — my working state wins until
+    // it's saved. Remote updates arriving mid-edit are merged explicitly in
+    // applyRemotePageState, so nothing is clobbered here.
+    if (dirtyRef.current) return;
     const pageNodes = canvas.nodes.filter((n) => n.pageId === activePageId).map(rowToNode);
     const pageEdges = canvas.edges
       .filter((e) => e.pageId === activePageId)
-      .map((e) => ({
-        id: e.id,
-        source: e.source,
-        target: e.target,
-        label: e.label || undefined,
-        animated: false,
-        style: { stroke: '#52525b', strokeWidth: 1.5 },
-        markerEnd: { type: 'arrowclosed' as any, width: 16, height: 16, color: '#71717a' },
-        data: { relation: e.relation ?? null },
-      }));
+      .map((e) => rowToEdge(e));
     setNodes(pageNodes);
     setEdges(pageEdges);
     dirtyRef.current = false;
@@ -246,10 +289,11 @@ function CanvasViewInner() {
       const bid = bandId;
       if (!pid || !bid) return;
       const payload: PageSyncPayload = {
-        nodes: nodesRef.current.map((n) => nodeToRow(n, pid)),
-        edges: edgesRef.current.map((e) => edgeToRow(e, pid)),
+        nodes: nodesRef.current.map((n) => nodeToRow(n, pid, bid)),
+        edges: edgesRef.current.map((e) => edgeToRow(e, pid, bid)),
       };
-      await useCanvasStore.getState().syncPage(bid, pid, payload);
+      const saved = await useCanvasStore.getState().syncPage(bid, pid, payload);
+      if (saved) dirtyIdsRef.current.clear();
     }, 1200);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bandId]);
@@ -263,19 +307,231 @@ function CanvasViewInner() {
     if (!pid || !bandId) return;
     if (!dirtyRef.current) return;
     const payload: PageSyncPayload = {
-      nodes: nodesRef.current.map((n) => nodeToRow(n, pid)),
-      edges: edgesRef.current.map((e) => edgeToRow(e, pid)),
+      nodes: nodesRef.current.map((n) => nodeToRow(n, pid, bandId)),
+      edges: edgesRef.current.map((e) => edgeToRow(e, pid, bandId)),
     };
-    await useCanvasStore.getState().syncPage(bandId, pid, payload);
+    const saved = await useCanvasStore.getState().syncPage(bandId, pid, payload);
+    if (saved) dirtyIdsRef.current.clear();
   }, [bandId]);
 
-  // Flush pending changes when the component unmounts
+  // ── Live cursor broadcasting (throttled to ~25 Hz) ────────────────────────
+  const cursorThrottleRef = useRef<{ last: number; timer: ReturnType<typeof setTimeout> | null }>({
+    last: 0,
+    timer: null,
+  });
+  const latestCursorRef = useRef<{ x: number; y: number } | null>(null);
+
+  const sendCursor = useCallback(
+    (x: number | null, y: number | null) => {
+      const bid = bandId;
+      const pid = activePageIdRef.current;
+      if (!bid || !pid) return;
+      const socket = getSocket();
+      if (!socket.connected) return;
+      socket.emit('canvas:cursor', { bandId: bid, pageId: pid, x, y });
+    },
+    [bandId],
+  );
+
+  const sendCursorThrottled = useCallback(
+    (x: number, y: number) => {
+      const t = cursorThrottleRef.current;
+      latestCursorRef.current = { x, y };
+      const elapsed = performance.now() - t.last;
+      if (elapsed >= CURSOR_INTERVAL_MS) {
+        t.last = performance.now();
+        sendCursor(x, y);
+        return;
+      }
+      if (!t.timer) {
+        // Trailing-edge emit so the cursor doesn't stutter between bursts.
+        t.timer = setTimeout(() => {
+          t.timer = null;
+          t.last = performance.now();
+          const p = latestCursorRef.current;
+          if (p) sendCursor(p.x, p.y);
+        }, CURSOR_INTERVAL_MS - elapsed);
+      }
+    },
+    [sendCursor],
+  );
+
+  const handleCanvasMouseMove = useCallback(
+    (event: React.MouseEvent) => {
+      const point = reactFlow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      sendCursorThrottled(point.x, point.y);
+    },
+    [reactFlow, sendCursorThrottled],
+  );
+
+  const hideCursor = useCallback(() => {
+    const t = cursorThrottleRef.current;
+    if (t.timer) {
+      clearTimeout(t.timer);
+      t.timer = null;
+    }
+    latestCursorRef.current = null;
+    sendCursor(null, null);
+  }, [sendCursor]);
+
+  // ── Soft node-edit lock (Figma-style) ─────────────────────────────────────
+  /** The node this tab currently has focused for editing (null when none). */
+  const myLockRef = useRef<string | null>(null);
+
+  const emitNodeLock = useCallback(
+    (nodeId: string, acquire: boolean) => {
+      const bid = bandId;
+      if (!bid) return;
+      const socket = getSocket();
+      if (!socket.connected) return;
+      socket.emit('canvas:node-lock', { bandId: bid, nodeId, acquire });
+    },
+    [bandId],
+  );
+
+  const lockNode = useCallback(
+    (nodeId: string) => {
+      if (myLockRef.current === nodeId) return;
+      myLockRef.current = nodeId;
+      emitNodeLock(nodeId, true);
+    },
+    [emitNodeLock],
+  );
+
+  const unlockNode = useCallback(
+    (nodeId: string) => {
+      if (myLockRef.current !== nodeId) return;
+      myLockRef.current = null;
+      emitNodeLock(nodeId, false);
+    },
+    [emitNodeLock],
+  );
+
+  // Release my lock if this tab unmounts while editing.
   useEffect(() => {
     return () => {
+      if (myLockRef.current) emitNodeLock(myLockRef.current, false);
+    };
+  }, [emitNodeLock]);
+
+  // Acquire the lock when focus lands inside a node (typing into its title,
+  // body, or any field) and release it when focus leaves that node. Delegated
+  // on the viewport container, so every node type is covered without changes.
+  const viewportRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const nodeOf = (target: EventTarget | null): string | null =>
+      target instanceof Element
+        ? target.closest('.react-flow__node')?.getAttribute('data-id') ?? null
+        : null;
+
+    const onFocusIn = (e: FocusEvent) => {
+      const nodeId = nodeOf(e.target);
+      if (nodeId) lockNode(nodeId);
+    };
+    const onFocusOut = (e: FocusEvent) => {
+      const fromNode = nodeOf(e.target);
+      if (!fromNode) return;
+      if (nodeOf(e.relatedTarget) !== fromNode) unlockNode(fromNode);
+    };
+
+    el.addEventListener('focusin', onFocusIn);
+    el.addEventListener('focusout', onFocusOut);
+    return () => {
+      el.removeEventListener('focusin', onFocusIn);
+      el.removeEventListener('focusout', onFocusOut);
+    };
+  }, [lockNode, unlockNode]);
+
+  // If a teammate wins a click race for the node I'm focused in, lose
+  // gracefully: drop my (server-rejected) claim and blur the input.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement)) return;
+    const nodeId = active.closest('.react-flow__node')?.getAttribute('data-id');
+    if (!nodeId) return;
+    const lock = nodeLocks.find((l) => l.nodeId === nodeId);
+    if (lock && lock.userId !== user?.id) {
+      if (myLockRef.current === nodeId) {
+        myLockRef.current = null;
+        emitNodeLock(nodeId, false);
+      }
+      active.blur();
+    }
+  }, [nodeLocks, user?.id, emitNodeLock]);
+
+  // ── Remote state application (realtime sync from teammates) ───────────────
+  /**
+   * Applies a page-state broadcast from a teammate without a page refresh.
+   * Nodes/edges I modified since my last save (dirtyIdsRef) win over the
+   * remote version — per-node last-write-wins — while everything else takes
+   * the remote value, so concurrent edits on different nodes both survive.
+   * The merged result is rendered immediately and written to the store rows
+   * so the next autosave persists it.
+   */
+  const applyRemotePageState = useCallback(
+    (payload: RemotePageStatePayload) => {
+      if (!bandId) return;
+      if (payload.updatedBy === user?.id) return; // echo of my own autosave
+      const pid = payload.pageId;
+
+      // Non-active pages: keep their in-memory rows fresh (no render needed).
+      if (pid !== activePageIdRef.current) {
+        useCanvasStore.getState().updatePageRows(pid, payload.nodes, payload.edges);
+        return;
+      }
+
+      const dirtyIds = dirtyIdsRef.current;
+      const localNodes = nodesRef.current;
+      const localEdges = edgesRef.current;
+      const localNodeById = new Map(localNodes.map((n) => [n.id, n]));
+      const localEdgeById = new Map(localEdges.map((e) => [e.id, e]));
+      const remoteNodeIds = new Set(payload.nodes.map((r) => r.id));
+      const remoteEdgeIds = new Set(payload.edges.map((r) => r.id));
+
+      const mergedNodes: CanvasNodeRow[] = [];
+      for (const row of payload.nodes) {
+        if (dirtyIds.has(row.id)) {
+          const local = localNodeById.get(row.id);
+          if (local) mergedNodes.push(nodeToRow(local, pid, bandId));
+          // absent locally → I deleted it; keep it deleted
+        } else {
+          mergedNodes.push(row);
+        }
+      }
+      for (const n of localNodes) {
+        // Added locally, not saved yet, so not in the remote payload.
+        if (dirtyIds.has(n.id) && !remoteNodeIds.has(n.id)) mergedNodes.push(nodeToRow(n, pid, bandId));
+      }
+
+      const mergedEdges: CanvasEdgeRow[] = [];
+      for (const row of payload.edges) {
+        if (dirtyIds.has(row.id)) {
+          const local = localEdgeById.get(row.id);
+          if (local) mergedEdges.push(edgeToRow(local, pid, bandId));
+        } else {
+          mergedEdges.push(row);
+        }
+      }
+      for (const e of localEdges) {
+        if (dirtyIds.has(e.id) && !remoteEdgeIds.has(e.id)) mergedEdges.push(edgeToRow(e, pid, bandId));
+      }
+
+      setNodes(mergedNodes.map(rowToNode));
+      setEdges(mergedEdges.map((row) => rowToEdge(row)));
+      useCanvasStore.getState().updatePageRows(pid, mergedNodes, mergedEdges);
+    },
+    [bandId, user?.id, setNodes, setEdges],
+  );
+
+  // Flush pending changes and hide my cursor when the component unmounts
+  useEffect(() => {
+    return () => {
+      hideCursor();
       flushSave();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [hideCursor, flushSave]);
 
   // ── History (undo/redo) ────────────────────────────────────────────────────
   const pushHistory = useCallback((snapshot?: { nodes: Node[]; edges: Edge[] }) => {
@@ -289,6 +545,10 @@ function CanvasViewInner() {
     const prev = historyRef.current.past.pop();
     if (!prev) return;
     historyRef.current.future.push({ nodes: nodesRef.current, edges: edgesRef.current });
+    dirtyIdsRef.current = new Set([
+      ...prev.nodes.map((n) => n.id),
+      ...prev.edges.map((e) => e.id),
+    ]);
     setNodes(prev.nodes);
     setEdges(prev.edges);
     scheduleSave();
@@ -298,6 +558,10 @@ function CanvasViewInner() {
     const next = historyRef.current.future.pop();
     if (!next) return;
     historyRef.current.past.push({ nodes: nodesRef.current, edges: edgesRef.current });
+    dirtyIdsRef.current = new Set([
+      ...next.nodes.map((n) => n.id),
+      ...next.edges.map((e) => e.id),
+    ]);
     setNodes(next.nodes);
     setEdges(next.edges);
     scheduleSave();
@@ -307,23 +571,29 @@ function CanvasViewInner() {
   const wrappedOnNodesChange: OnNodesChange<Node> = useCallback(
     (changes) => {
       onNodesChange(changes);
-      const meaningful = changes.some((c) =>
+      const meaningful = changes.filter((c) =>
         ['position', 'dimensions', 'remove', 'add'].includes(c.type),
       );
-      if (meaningful) scheduleSave();
+      if (meaningful.length > 0) {
+        markDirtyIds(meaningful.map((c) => (c.type === 'add' ? c.item.id : c.id)));
+        scheduleSave();
+      }
     },
-    [onNodesChange, scheduleSave],
+    [onNodesChange, scheduleSave, markDirtyIds],
   );
 
   const wrappedOnEdgesChange = useCallback(
     (changes: Parameters<typeof onEdgesChange>[0]) => {
       onEdgesChange(changes);
-      const meaningful = changes.some((c) =>
+      const meaningful = changes.filter((c) =>
         ['remove', 'add', 'replace'].includes(c.type),
       );
-      if (meaningful) scheduleSave();
+      if (meaningful.length > 0) {
+        markDirtyIds(meaningful.map((c) => (c.type === 'add' ? c.item.id : c.id)));
+        scheduleSave();
+      }
     },
-    [onEdgesChange, scheduleSave],
+    [onEdgesChange, scheduleSave, markDirtyIds],
   );
 
   const updateNodeData = useCallback(
@@ -333,10 +603,11 @@ function CanvasViewInner() {
         pushHistory();
         editWindowRef.current = now;
       }
+      markDirtyIds([id]);
       setNodes((nds) => nds.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...data } } : n)));
       scheduleSave();
     },
-    [setNodes, scheduleSave, pushHistory],
+    [setNodes, scheduleSave, pushHistory, markDirtyIds],
   );
 
   const deleteSelected = useCallback(() => {
@@ -344,6 +615,7 @@ function CanvasViewInner() {
     const selectedEdges = edgesRef.current.filter((e) => e.selected);
     if (selectedNodes.length === 0 && selectedEdges.length === 0) return;
     pushHistory();
+    markDirtyIds([...selectedNodes.map((n) => n.id), ...selectedEdges.map((e) => e.id)]);
     setNodes((nds) => nds.filter((n) => !n.selected));
     setEdges((eds) =>
       eds.filter((e) => {
@@ -353,7 +625,7 @@ function CanvasViewInner() {
       }),
     );
     scheduleSave();
-  }, [setNodes, setEdges, scheduleSave, pushHistory]);
+  }, [setNodes, setEdges, scheduleSave, pushHistory, markDirtyIds]);
 
   const duplicateSelected = useCallback(() => {
     const selectedNodes = nodesRef.current.filter((n) => n.selected);
@@ -386,10 +658,11 @@ function CanvasViewInner() {
       target: idMap.get(e.target) ?? e.target,
       selected: false,
     }));
+    markDirtyIds([...clones.map((n) => n.id), ...newEdges.map((e) => e.id)]);
     setNodes((nds) => [...nds, ...clones]);
     setEdges((eds) => [...eds, ...newEdges]);
     scheduleSave();
-  }, [setNodes, setEdges, scheduleSave, pushHistory]);
+  }, [setNodes, setEdges, scheduleSave, pushHistory, markDirtyIds]);
 
   // ── Node creation ──────────────────────────────────────────────────────────
   const createNodeAt = useCallback(
@@ -413,11 +686,12 @@ function CanvasViewInner() {
         selected: true,
       };
       pushHistory();
+      markDirtyIds([node.id]);
       setNodes((nds) => [...nds, node]);
       scheduleSave();
       return node;
     },
-    [setNodes, scheduleSave, pushHistory],
+    [setNodes, scheduleSave, pushHistory, markDirtyIds],
   );
 
   const viewportCenter = useCallback(
@@ -469,9 +743,10 @@ function CanvasViewInner() {
       }));
       setNodes((nds) => [...nds, ...newNodes]);
       setEdges((eds) => [...eds, ...newEdges]);
+      markDirtyIds([...newNodes.map((n) => n.id), ...newEdges.map((e) => e.id)]);
       scheduleSave();
     },
-    [viewportCenter, setNodes, setEdges, scheduleSave, pushHistory],
+    [viewportCenter, setNodes, setEdges, scheduleSave, pushHistory, markDirtyIds],
   );
 
   // ── DnD from toolbar ───────────────────────────────────────────────────────
@@ -524,6 +799,7 @@ function CanvasViewInner() {
         trashDragIdsRef.current = new Set();
         if (draggedIds.size > 0) {
           pushHistory();
+          markDirtyIds([...draggedIds]);
           setNodes((nds) => nds.filter((n) => !draggedIds.has(n.id)));
           setEdges((eds) =>
             eds.filter((ed) => !draggedIds.has(ed.source) && !draggedIds.has(ed.target)),
@@ -534,7 +810,7 @@ function CanvasViewInner() {
         trashDragIdsRef.current = new Set();
       }
     },
-    [setNodes, setEdges, scheduleSave, pushHistory],
+    [setNodes, setEdges, scheduleSave, pushHistory, markDirtyIds],
   );
 
   const handleNodeDragStart = useCallback((_e: MouseEvent | TouchEvent, _node: Node) => {
@@ -547,10 +823,12 @@ function CanvasViewInner() {
   const handleConnect = useCallback(
     (conn: Connection) => {
       pushHistory();
+      const edgeId = newId('e');
+      markDirtyIds([edgeId]);
       setEdges((eds) => [
         ...eds,
         {
-          id: newId('e'),
+          id: edgeId,
           source: conn.source!,
           target: conn.target!,
           style: { stroke: '#52525b', strokeWidth: 1.5 },
@@ -560,7 +838,7 @@ function CanvasViewInner() {
       ]);
       scheduleSave();
     },
-    [setEdges, scheduleSave, pushHistory],
+    [setEdges, scheduleSave, pushHistory, markDirtyIds],
   );
 
   const handleNodeClick = useCallback(
@@ -852,15 +1130,22 @@ function CanvasViewInner() {
     if (!bid) return;
     const socket = getSocket();
 
-    const onPresence = (data: { bandId: string; members: Array<{ userId: string; username: string }> }) => {
+    const onPresence = (data: { bandId: string; members: PresenceMember[] }) => {
       if (data.bandId === bid) setPresence(data.members || []);
     };
-    const onPageSynced = (data: { pageId: string; updatedBy: string }) => {
-      if (data.pageId !== activePageIdRef.current) return;
-      if (data.updatedBy === user?.id) return;
-      // Remote change on the active page — apply if we have no unsaved local edits
-      if (dirtyRef.current) return;
-      loadCanvas(bid);
+    const onNodeLocks = (data: { bandId: string; locks: NodeLockInfo[] }) => {
+      if (data.bandId === bid) setNodeLocks(data.locks || []);
+    };
+    // A teammate's autosave lands here with the full page state — apply it
+    // straight into the canvas (no REST re-fetch, no browser refresh).
+    const onPageSynced = (data: RemotePageStatePayload) => {
+      if (!Array.isArray(data?.nodes) || !Array.isArray(data?.edges)) {
+        // Legacy payload without state — fall back to a refetch.
+        if (data?.pageId === activePageIdRef.current && data?.updatedBy !== user?.id) loadCanvas(bid);
+        return;
+      }
+      if (data.updatedBy === user?.id) return; // echo of my own save
+      applyRemotePageState(data);
     };
     const onPageEvent = () => {
       loadCanvas(bid);
@@ -868,13 +1153,46 @@ function CanvasViewInner() {
     const onVersionSaved = () => {
       if (useCanvasStore.getState().vcOpen) loadVersions(bid);
     };
-    const onRestored = (data: { restoredBy: string }) => {
+    const onRestored = (data: { restoredBy: string; snapshot?: CanvasSnapshot }) => {
       if (data.restoredBy === user?.id) return;
-      loadCanvas(bid);
+      void (async () => {
+        // Persist my in-flight edits first so nothing is silently lost…
+        if (dirtyRef.current) await flushSave();
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        // …then apply the restored snapshot straight from the event.
+        if (data.snapshot) {
+          dirtyRef.current = false;
+          dirtyIdsRef.current.clear();
+          const st = useCanvasStore.getState();
+          st.applyCanvas({
+            role: st.canvas?.role ?? 'MEMBER',
+            pages: data.snapshot.pages.map((p) => ({
+              ...p,
+              bandId: bid,
+              description: p.description ?? null,
+              parentPageId: p.parentPageId ?? null,
+            })),
+            nodes: data.snapshot.nodes.map((n) => ({
+              ...n,
+              bandId: bid,
+              sourceRef: n.sourceRef ?? null,
+            })) as CanvasNodeRow[],
+            edges: data.snapshot.edges.map((e) => ({ ...e, bandId: bid })) as CanvasEdgeRow[],
+            drafts: st.canvas?.drafts ?? [],
+            repository: st.canvas?.repository ?? null,
+          });
+        } else {
+          loadCanvas(bid);
+        }
+      })();
       alert('The canvas was restored to a previous version by another crew member.');
     };
 
     socket.on('canvas:presence', onPresence);
+    socket.on('canvas:node-locks', onNodeLocks);
     socket.on('canvas:page-state-synced', onPageSynced);
     socket.on('canvas:page-created', onPageEvent);
     socket.on('canvas:page-updated', onPageEvent);
@@ -885,6 +1203,7 @@ function CanvasViewInner() {
 
     return () => {
       socket.off('canvas:presence', onPresence);
+      socket.off('canvas:node-locks', onNodeLocks);
       socket.off('canvas:page-state-synced', onPageSynced);
       socket.off('canvas:page-created', onPageEvent);
       socket.off('canvas:page-updated', onPageEvent);
@@ -893,7 +1212,7 @@ function CanvasViewInner() {
       socket.off('canvas:restored', onRestored);
       socket.off('canvas:version-deleted', onVersionSaved);
     };
-  }, [bandId, user?.id, setPresence, loadCanvas, loadVersions]);
+  }, [bandId, user?.id, setPresence, setNodeLocks, loadCanvas, loadVersions, applyRemotePageState, flushSave]);
 
   // ── Keyboard shortcuts ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -956,6 +1275,26 @@ function CanvasViewInner() {
       width: maxX - minX,
     };
   }, [nodes, reactFlow]);
+
+  // ── Node edit locks (soft, Figma-style) ────────────────────────────────────
+  // Nodes a teammate is actively editing are inert for me: no clicking,
+  // typing, or dragging. Purely a render-time style override — node state
+  // (and thus autosave/merge) is untouched.
+  const lockedByOther = useMemo(() => {
+    const m = new Map<string, NodeLockInfo>();
+    for (const l of nodeLocks) if (l.userId !== user?.id) m.set(l.nodeId, l);
+    return m;
+  }, [nodeLocks, user?.id]);
+
+  const displayNodes = useMemo(
+    () =>
+      nodes.map((n) =>
+        lockedByOther.has(n.id)
+          ? { ...n, style: { ...n.style, pointerEvents: 'none' as const } }
+          : n,
+      ),
+    [nodes, lockedByOther],
+  );
 
   // ── Render ─────────────────────────────────────────────────────────────────
   if (!bandId) return null;
@@ -1044,17 +1383,28 @@ function CanvasViewInner() {
 
             {/* Presence */}
             <div className="flex items-center -space-x-1.5 ml-1">
-              {presence.slice(0, 5).map((m) => (
-                <div
-                  key={m.userId}
-                  title={m.username}
-                  className={`w-5 h-5 rounded-full border-2 border-[#0a0a0a] flex items-center justify-center text-[8px] font-bold ${
-                    m.userId === user?.id ? 'bg-violet-500 text-white' : 'bg-[#262626] text-zinc-300'
-                  }`}
-                >
-                  {m.username.slice(0, 2).toUpperCase()}
-                </div>
-              ))}
+              {presence.slice(0, 6).map((m) => {
+                const label = m.displayName || m.username;
+                return (
+                  <div
+                    key={m.userId}
+                    title={m.userId === user?.id ? `You (${label})` : label}
+                    className="w-5 h-5 rounded-full border-2 border-[#0a0a0a] overflow-hidden flex items-center justify-center"
+                    style={{ backgroundColor: m.color || '#262626' }}
+                  >
+                    {m.avatarUrl ? (
+                      <img src={m.avatarUrl} alt={label} className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-[8px] font-bold text-white">
+                        {label.slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+              {presence.length > 6 && (
+                <span className="text-[9px] text-zinc-400 pl-2">+{presence.length - 6}</span>
+              )}
             </div>
 
             {/* VC toggle */}
@@ -1073,9 +1423,9 @@ function CanvasViewInner() {
         </div>
 
         {/* Canvas viewport */}
-        <div className="flex-1 relative min-h-0">
+        <div ref={viewportRef} className="flex-1 relative min-h-0">
           <ReactFlow
-            nodes={nodes}
+            nodes={displayNodes}
             edges={edges}
             onNodesChange={wrappedOnNodesChange}
             onEdgesChange={wrappedOnEdgesChange as any}
@@ -1084,6 +1434,8 @@ function CanvasViewInner() {
             onNodeDrag={handleNodeDrag}
             onNodeDragStart={handleNodeDragStart}
             onNodeDragStop={handleNodeDragStop}
+            onMouseMove={handleCanvasMouseMove}
+            onMouseLeave={hideCursor}
             onBeforeDelete={() => {
               pushHistory();
               return Promise.resolve(true);
@@ -1126,6 +1478,12 @@ function CanvasViewInner() {
               />
             )}
           </ReactFlow>
+
+          {/* Live cursors of other crew members (color + profile pic) */}
+          <CursorsOverlay bandId={bandId} activePageId={activePageId} />
+
+          {/* Soft edit locks: who is currently editing which node */}
+          <NodeLockOverlay nodes={nodes} locks={nodeLocks} myUserId={user?.id} />
 
           {/* Empty state */}
           {nodes.length === 0 && !loading && (
