@@ -34,7 +34,6 @@ import {
   Trash2,
   Plus,
   MoreHorizontal,
-  Sparkles,
   FileText,
   Box,
   Workflow,
@@ -46,6 +45,7 @@ import {
 import { api } from '../../lib/api';
 import { getSocket } from '../../lib/socket';
 import { useWorkspaceStore } from '../../lib/store';
+import { sectionsToMarkdown } from '../../lib/markdown';
 import {
   useCanvasStore,
   newId,
@@ -65,6 +65,8 @@ import { CanvasNodeContext, type CanvasNodeActions } from './nodes/node-context'
 import CanvasToolbar, { setDragPayload, getDragPayload } from './CanvasToolbar';
 import CursorsOverlay from './CursorsOverlay';
 import NodeLockOverlay from './NodeLockOverlay';
+import CodeDiscussionsWindow from './CodeDiscussionsWindow';
+import GeminiIcon from './GeminiIcon';
 import { FLOW_TEMPLATES, FLOW_SLOT } from './flowchart-templates';
 import VersionControlPanel from './VersionControlPanel';
 import VersionDiffView from './VersionDiffView';
@@ -201,6 +203,7 @@ function CanvasViewInner() {
   const [trashActive, setTrashActive] = useState(false);
   const [compareVersionId, setCompareVersionId] = useState<string | null>(null);
   const [archModalOpen, setArchModalOpen] = useState(false);
+  const [discussionsOpen, setDiscussionsOpen] = useState(false);
   const [moreMenuFor, setMoreMenuFor] = useState<string | null>(null);
   const [pageModalOpen, setPageModalOpen] = useState(false);
 
@@ -284,14 +287,20 @@ function CanvasViewInner() {
   const scheduleSave = useCallback(() => {
     markDirty();
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    const pid = activePageIdRef.current;
+    const bid = bandId;
+    if (!pid || !bid) return;
+    // Snapshot the payload at SCHEDULE time, not fire time: if the user
+    // switches page/band before the debounce fires, the pending save must
+    // still target the page/band where the edit was made. Reading the refs
+    // inside the timer would write one page's nodes under another page's id
+    // (global node-id PK collision → save 500s).
+    const payload: PageSyncPayload = {
+      nodes: nodesRef.current.map((n) => nodeToRow(n, pid, bid)),
+      edges: edgesRef.current.map((e) => edgeToRow(e, pid, bid)),
+    };
     saveTimerRef.current = setTimeout(async () => {
-      const pid = activePageIdRef.current;
-      const bid = bandId;
-      if (!pid || !bid) return;
-      const payload: PageSyncPayload = {
-        nodes: nodesRef.current.map((n) => nodeToRow(n, pid, bid)),
-        edges: edgesRef.current.map((e) => edgeToRow(e, pid, bid)),
-      };
+      saveTimerRef.current = null;
       const saved = await useCanvasStore.getState().syncPage(bid, pid, payload);
       if (saved) dirtyIdsRef.current.clear();
     }, 1200);
@@ -567,6 +576,179 @@ function CanvasViewInner() {
     scheduleSave();
   }, [setNodes, setEdges, scheduleSave]);
 
+  // ── Architecture regeneration (shared by the PRD node + the Architecture modal) ──
+  // Fetches the architecture derived from a PRD's markdown and places it on the
+  // canvas as a movable cluster of ARCHITECTURE nodes. 'replace' removes any
+  // existing architecture cluster first; 'new' leaves it in place.
+  const regenerateArchitectureFromPrd = useCallback(
+    async (
+      prdContent: string,
+      mode: 'replace' | 'new',
+      onError?: (msg: string) => void,
+    ) => {
+      if (!bandId || !activePageId) return;
+      try {
+        const res = await api.post<any>(`/ai/bands/${bandId}/generate-architecture-from-prd`, {
+          content: prdContent,
+        });
+        const archNodes: Array<{
+          nodeId: string;
+          label: string;
+          type: string;
+          technology?: string;
+          description?: string;
+          positionX?: number;
+          positionY?: number;
+        }> = res?.nodes || [];
+        const archEdges: Array<{ edgeId: string; source: string; target: string; label?: string }> =
+          res?.edges || [];
+        if (archNodes.length === 0) {
+          onError?.('No architecture components were derived from this PRD. Add more detail and try again.');
+          return;
+        }
+
+        if (mode === 'replace') {
+          const clusterIds = new Set(
+            nodesRef.current
+              .map((n) => (n.data?.architectureClusterId as string) || '')
+              .filter(Boolean),
+          );
+          const removeIds = new Set(
+            nodesRef.current
+              .filter((n) => clusterIds.has((n.data?.architectureClusterId as string) || ''))
+              .map((n) => n.id),
+          );
+          setNodes((nds) => nds.filter((n) => !removeIds.has(n.id)));
+          setEdges((eds) => eds.filter((e) => !removeIds.has(e.source) && !removeIds.has(e.target)));
+        }
+
+        const vp = reactFlow.getViewport();
+        const center = { x: -vp.x / vp.zoom, y: -vp.y / vp.zoom };
+        const positions = archNodes
+          .map((n) => ({ x: n.positionX ?? 0, y: n.positionY ?? 0 }))
+          .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+        const minX = positions.length ? Math.min(...positions.map((p) => p.x)) : 0;
+        const minY = positions.length ? Math.min(...positions.map((p) => p.y)) : 0;
+
+        const clusterId = newId('arch');
+        const idMap = new Map<string, string>();
+        const newNodes: Node[] = archNodes.map((n) => {
+          const nid = newId('an');
+          idMap.set(n.nodeId, nid);
+          return {
+            id: nid,
+            type: 'ARCHITECTURE',
+            position: {
+              x: center.x + (n.positionX ?? 0) - minX,
+              y: center.y + (n.positionY ?? 0) - minY,
+            },
+            data: {
+              title: n.label,
+              technology: n.technology || '',
+              description: n.description || '',
+              architectureClusterId: clusterId,
+              source: { type: 'prd' },
+            },
+            width: 280,
+            selected: false,
+          };
+        });
+        const newEdges: Edge[] = archEdges
+          .filter((e) => idMap.has(e.source) && idMap.has(e.target))
+          .map((e) => ({
+            id: newId('ae'),
+            source: idMap.get(e.source)!,
+            target: idMap.get(e.target)!,
+            label: e.label,
+            style: { stroke: '#a78bfa', strokeWidth: 1.5 },
+            markerEnd: { type: 'arrowclosed' as any, width: 16, height: 16, color: '#a78bfa' },
+            data: { relation: 'leads_to', architectureClusterId: clusterId },
+          }));
+
+        pushHistory();
+        setNodes((nds) => [...nds, ...newNodes]);
+        setEdges((eds) => [...eds, ...newEdges]);
+        scheduleSave();
+      } catch (err: any) {
+        onError?.(`Architecture generation failed: ${err.message}`);
+      }
+    },
+    [bandId, activePageId, reactFlow, setNodes, setEdges, scheduleSave, pushHistory],
+  );
+
+  // ── PRD persistence: canvas PRD edits flow into the band's PRD + arch ─────
+  // Any PRD content change (manual typing, file upload, or AI generation) is
+  // treated identically: once the edit settles, the PRD is saved as a band
+  // PRD version and the architecture (backend version + canvas cluster) is
+  // regenerated from it (fire-and-forget).
+  const PRD_SETTLE_MS = 12000;
+  const prdPersistTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  const persistPrdToBand = useCallback(
+    async (nodeId: string) => {
+      const bid = bandId;
+      const n = nodesRef.current.find((x) => x.id === nodeId);
+      const content = (n?.data?.content as string) || '';
+      if (!bid || !content.trim()) return;
+      const title = (n?.data?.title as string) || 'PRD';
+      try {
+        await api.post(`/bands/${bid}/prd/versions`, { title, content });
+      } catch (err) {
+        console.warn('PRD persistence to band failed:', (err as any)?.message);
+        return;
+      }
+      // Regenerate + persist the architecture from the saved PRD — backend
+      // version AND the visible canvas cluster (replace mode, fire-and-forget).
+      regenerateArchitectureFromPrd(content, 'replace', (msg) =>
+        console.warn('Architecture regeneration from PRD failed:', msg),
+      );
+    },
+    [bandId, regenerateArchitectureFromPrd],
+  );
+
+  const schedulePrdPersist = useCallback(
+    (nodeId: string) => {
+      const timers = prdPersistTimersRef.current;
+      const existing = timers.get(nodeId);
+      if (existing) clearTimeout(existing);
+      timers.set(
+        nodeId,
+        setTimeout(() => {
+          timers.delete(nodeId);
+          persistPrdToBand(nodeId);
+        }, PRD_SETTLE_MS),
+      );
+    },
+    [persistPrdToBand],
+  );
+
+  // Explicit "save" (tick button) on the PRD node: cancel any pending settle
+  // timer and persist right now — PRD version + architecture regeneration.
+  const savePrdForNode = useCallback(
+    async (nodeId: string) => {
+      const timers = prdPersistTimersRef.current;
+      const pending = timers.get(nodeId);
+      if (pending) {
+        clearTimeout(pending);
+        timers.delete(nodeId);
+      }
+      await persistPrdToBand(nodeId);
+    },
+    [persistPrdToBand],
+  );
+
+  // Flush pending PRD persists if the canvas unmounts mid-edit.
+  useEffect(() => {
+    return () => {
+      const timers = prdPersistTimersRef.current;
+      timers.forEach((t, nodeId) => {
+        clearTimeout(t);
+        persistPrdToBand(nodeId);
+      });
+      timers.clear();
+    };
+  }, [persistPrdToBand]);
+
   // ── Node/edge mutations ────────────────────────────────────────────────────
   const wrappedOnNodesChange: OnNodesChange<Node> = useCallback(
     (changes) => {
@@ -606,8 +788,13 @@ function CanvasViewInner() {
       markDirtyIds([id]);
       setNodes((nds) => nds.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...data } } : n)));
       scheduleSave();
+      // PRD content changes (manual typing, upload, or AI generation) all flow
+      // through here — schedule the band PRD save + architecture regeneration.
+      if (data.content !== undefined && nodesRef.current.find((n) => n.id === id)?.type === 'PRD') {
+        schedulePrdPersist(id);
+      }
     },
-    [setNodes, scheduleSave, pushHistory, markDirtyIds],
+    [setNodes, scheduleSave, pushHistory, markDirtyIds, schedulePrdPersist],
   );
 
   const deleteSelected = useCallback(() => {
@@ -676,7 +863,7 @@ function CanvasViewInner() {
           title:
             type === 'CHECKLIST' ? 'Tasks' : type === 'PRD' ? 'Product Requirements' : '',
           ...(type === 'CHECKLIST' ? { items: [] } : {}),
-          ...(type === 'PRD' ? { description: '', sections: [], status: 'idle' } : {}),
+          ...(type === 'PRD' ? { content: '', brief: '', source: 'manual', status: 'idle' } : {}),
           ...(type === 'GEMINI' ? { question: '', answer: '', status: 'idle' } : {}),
           ...(type === 'IMAGE' ? {} : {}),
           ...(type === 'TEXT' ? { body: '' } : {}),
@@ -709,6 +896,26 @@ function CanvasViewInner() {
     },
     [viewportCenter, createNodeAt],
   );
+
+  // Manual flowchart builder: drop a single flow-node shape at the viewport
+  // center. Each successive add cascades slightly so nodes stay visible and
+  // non-overlapping. The new node is selected so it can be renamed/connected.
+  const addFlowNode = useCallback(
+    (shape: 'start' | 'process' | 'decision' | 'end') => {
+      const center = viewportCenter();
+      const flowCount = nodesRef.current.filter((n) => n.type === 'FLOW').length;
+      const offset = (flowCount % 6) * 26;
+      const title =
+        shape === 'start' ? 'Start' : shape === 'end' ? 'End' : shape === 'decision' ? 'Condition?' : 'Step';
+      createNodeAt('FLOW', { x: center.x - 110 + offset, y: center.y - 30 + offset }, { shape, title });
+    },
+    [viewportCenter, createNodeAt],
+  );
+
+  // Manual flowchart builder: enter arrow-drawing (connect) mode.
+  const startConnect = useCallback(() => {
+    setConnecting(true);
+  }, []);
 
   const placeTemplate = useCallback(
     (templateId: string, at?: { x: number; y: number }) => {
@@ -846,12 +1053,17 @@ function CanvasViewInner() {
       if (connecting) {
         const source = nodesRef.current.find((n) => n.selected)?.id;
         if (source && source !== node.id) {
+          // A source is already selected — connect it to the clicked target.
           handleConnect({ source, target: node.id, sourceHandle: null, targetHandle: null });
           setConnecting(false);
+        } else if (!source) {
+          // No source chosen yet (manual "Connect two nodes"): the clicked node
+          // becomes the source; stay in connect mode and wait for the target.
+          setNodes((nds) => nds.map((n) => ({ ...n, selected: n.id === node.id })));
         }
       }
     },
-    [connecting, handleConnect],
+    [connecting, handleConnect, setNodes],
   );
 
   // ── Page navigation ────────────────────────────────────────────────────────
@@ -967,12 +1179,13 @@ function CanvasViewInner() {
           problem: string;
           sections: Array<{ title: string; items: string[] }>;
         }>(`/ai/bands/${bandId}/generate-prd`, { description });
+        // The canvas PRD is a single markdown document — convert the
+        // structured AI response into markdown before storing it.
+        const content = sectionsToMarkdown(res.title || '', res.problem || '', res.sections || []);
         updateNodeData(nodeId, {
-          sections: res.sections.map((s) => ({
-            id: newId('s'),
-            title: s.title,
-            items: s.items,
-          })),
+          content,
+          source: 'generated',
+          ...(res.title ? { title: res.title } : {}),
           status: 'idle',
         });
       } catch (err: any) {
@@ -1024,100 +1237,19 @@ function CanvasViewInner() {
       openPage: (pageId) => navigateToPage(pageId),
       askGeminiForNode,
       generatePrdForNode,
+      savePrdForNode,
       uploadImageToNode,
     }),
-    [updateNodeData, navigateToPage, askGeminiForNode, generatePrdForNode, uploadImageToNode],
+    [updateNodeData, navigateToPage, askGeminiForNode, generatePrdForNode, savePrdForNode, uploadImageToNode],
   );
 
   // ── Architecture generation ────────────────────────────────────────────────
   const handleGenerateArchitecture = useCallback(
     async (prdContent: string, mode: 'replace' | 'new') => {
-      if (!bandId || !activePageId) return;
       setArchModalOpen(false);
-      try {
-        const res = await api.post<any>(`/ai/bands/${bandId}/generate-architecture-from-prd`, {
-          content: prdContent,
-        });
-        const archNodes: Array<{
-          nodeId: string;
-          label: string;
-          type: string;
-          technology?: string;
-          description?: string;
-          positionX?: number;
-          positionY?: number;
-        }> = res?.nodes || [];
-        const archEdges: Array<{ edgeId: string; source: string; target: string; label?: string }> =
-          res?.edges || [];
-        if (archNodes.length === 0) {
-          alert('No architecture components were derived from this PRD. Add more detail and try again.');
-          return;
-        }
-
-        if (mode === 'replace') {
-          const clusterIds = new Set(
-            nodesRef.current
-              .map((n) => (n.data?.architectureClusterId as string) || '')
-              .filter(Boolean),
-          );
-          const removeIds = new Set(
-            nodesRef.current.filter((n) => clusterIds.has((n.data?.architectureClusterId as string) || '')).map((n) => n.id),
-          );
-          setNodes((nds) => nds.filter((n) => !removeIds.has(n.id)));
-          setEdges((eds) => eds.filter((e) => !removeIds.has(e.source) && !removeIds.has(e.target)));
-        }
-
-        const center = viewportCenter();
-        const positions = archNodes
-          .map((n) => ({ x: n.positionX ?? 0, y: n.positionY ?? 0 }))
-          .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
-        const minX = positions.length ? Math.min(...positions.map((p) => p.x)) : 0;
-        const minY = positions.length ? Math.min(...positions.map((p) => p.y)) : 0;
-
-        const clusterId = newId('arch');
-        const idMap = new Map<string, string>();
-        const newNodes: Node[] = archNodes.map((n) => {
-          const nid = newId('an');
-          idMap.set(n.nodeId, nid);
-          return {
-            id: nid,
-            type: 'ARCHITECTURE',
-            position: {
-              x: center.x + (n.positionX ?? 0) - minX,
-              y: center.y + (n.positionY ?? 0) - minY,
-            },
-            data: {
-              title: n.label,
-              technology: n.technology || '',
-              description: n.description || '',
-              architectureClusterId: clusterId,
-              source: { type: 'prd' },
-            },
-            width: 280,
-            selected: false,
-          };
-        });
-        const newEdges: Edge[] = archEdges
-          .filter((e) => idMap.has(e.source) && idMap.has(e.target))
-          .map((e) => ({
-            id: newId('ae'),
-            source: idMap.get(e.source)!,
-            target: idMap.get(e.target)!,
-            label: e.label,
-            style: { stroke: '#a78bfa', strokeWidth: 1.5 },
-            markerEnd: { type: 'arrowclosed' as any, width: 16, height: 16, color: '#a78bfa' },
-            data: { relation: 'leads_to', architectureClusterId: clusterId },
-          }));
-
-        pushHistory();
-        setNodes((nds) => [...nds, ...newNodes]);
-        setEdges((eds) => [...eds, ...newEdges]);
-        scheduleSave();
-      } catch (err: any) {
-        alert(`Architecture generation failed: ${err.message}`);
-      }
+      await regenerateArchitectureFromPrd(prdContent, mode, (msg) => alert(msg));
     },
-    [bandId, activePageId, viewportCenter, setNodes, setEdges, scheduleSave, pushHistory],
+    [regenerateArchitectureFromPrd],
   );
 
   const existingArchCluster = useMemo(() => {
@@ -1485,6 +1617,13 @@ function CanvasViewInner() {
           {/* Soft edit locks: who is currently editing which node */}
           <NodeLockOverlay nodes={nodes} locks={nodeLocks} myUserId={user?.id} />
 
+          {/* Floating, minimizable code-discussions window */}
+          <CodeDiscussionsWindow
+            bandId={bandId}
+            open={discussionsOpen}
+            onClose={() => setDiscussionsOpen(false)}
+          />
+
           {/* Empty state */}
           {nodes.length === 0 && !loading && (
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -1496,7 +1635,7 @@ function CanvasViewInner() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <EmptyChip icon={<Sparkles className="w-3.5 h-3.5 text-violet-300" />} label="Ask Gemini" onClick={() => createAtCenter('GEMINI')} />
+                  <EmptyChip icon={<GeminiIcon className="w-3.5 h-3.5" />} label="Ask Gemini" onClick={() => createAtCenter('GEMINI')} />
                   <EmptyChip icon={<FileText className="w-3.5 h-3.5 text-sky-300" />} label="PRD" onClick={() => createAtCenter('PRD')} />
                   <EmptyChip icon={<Box className="w-3.5 h-3.5 text-violet-300" />} label="Architecture" onClick={() => setArchModalOpen(true)} />
                   <EmptyChip icon={<Workflow className="w-3.5 h-3.5 text-teal-300" />} label="Flowchart" onClick={() => placeTemplate('user-journey')} />
@@ -1556,7 +1695,9 @@ function CanvasViewInner() {
           {/* Connecting hint */}
           {connecting && (
             <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-lg bg-sky-950/70 border border-sky-800 text-xs text-sky-200">
-              Click a target node to connect (Esc to cancel)
+              {nodes.some((n) => n.selected)
+                ? 'Now click a target node to draw the arrow (Esc to cancel)'
+                : 'Connect: click a source node, then a target node (Esc to cancel)'}
             </div>
           )}
 
@@ -1644,6 +1785,9 @@ function CanvasViewInner() {
             onCreateAtCenter={createAtCenter}
             onGenerateArchitecture={() => setArchModalOpen(true)}
             onPlaceTemplate={(id) => placeTemplate(id)}
+            onOpenDiscussions={() => setDiscussionsOpen(true)}
+            onAddFlowNode={addFlowNode}
+            onStartConnect={startConnect}
           />
 
           {/* Version diff overlay */}

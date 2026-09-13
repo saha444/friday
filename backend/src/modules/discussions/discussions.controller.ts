@@ -26,8 +26,9 @@ export class DiscussionsController {
     @Query('filePath') filePath?: string,
     @Query('status') status?: DiscussionStatus,
     @Query('search') search?: string,
+    @Query('anchored') anchored?: string,
   ) {
-    return this.discussionsService.getBandDiscussions(bandId, filePath, status, search);
+    return this.discussionsService.getBandDiscussions(bandId, filePath, status, search, anchored === 'true');
   }
 
   @Get(':discussionId')

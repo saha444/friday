@@ -132,7 +132,7 @@ export default function ServerRail() {
 
           <button
             onClick={() => setIsHomeView(true)}
-            title="Crewmates"
+            title="Home"
             className={`w-12 h-12 flex items-center justify-center transition-all duration-200 ${
               isHomeView
                 ? 'rounded-2xl bg-[#262626] text-white ring-1 ring-[#3b3b3b]'
@@ -147,7 +147,7 @@ export default function ServerRail() {
 
           {/* Tooltip */}
           <div className="absolute left-[76px] px-3 py-1.5 rounded-md bg-[#141414] text-white text-[13px] font-semibold whitespace-nowrap shadow-2xl border border-[#2a2a2a] opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
-            Crewmates
+            Home
           </div>
         </div>
 

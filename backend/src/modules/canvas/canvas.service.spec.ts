@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CanvasService } from './canvas.service';
 import type { CanvasSnapshot } from './engine/canvas-diff';
 
@@ -116,6 +116,8 @@ describe('CanvasService', () => {
     mockMembership('MEMBER');
     mockPrisma.canvasPage.findFirst.mockResolvedValue({ id: 'page-1' });
     mockPrisma.canvasDraft.upsert.mockResolvedValue({ revision: 4, savedAt: new Date('2026-09-13T00:00:00Z') });
+    mockPrisma.canvasNode.findMany.mockResolvedValue([]);
+    mockPrisma.canvasEdge.findMany.mockResolvedValue([]);
 
     const result = await service.syncPageState(
       'band-1',
@@ -155,6 +157,23 @@ describe('CanvasService', () => {
         edges: [expect.objectContaining({ id: 'e1' })],
       }),
     );
+  });
+
+  it('syncPageState rejects (409) when node ids already belong to a different page', async () => {
+    mockMembership('MEMBER');
+    mockPrisma.canvasPage.findFirst.mockResolvedValue({ id: 'page-2' });
+    // A stale client submits page-1's node id while saving page-2.
+    mockPrisma.canvasNode.findMany.mockResolvedValue([{ id: 'n1' }]);
+    mockPrisma.canvasEdge.findMany.mockResolvedValue([]);
+
+    await expect(
+      service.syncPageState('band-1', 'u1', 'page-2', {
+        nodes: [{ id: 'n1', type: 'TEXT', title: 'A', x: 1, y: 2, data: {} }],
+        edges: [],
+      } as any),
+    ).rejects.toThrow(ConflictException);
+    expect(mockPrisma.canvasNode.deleteMany).not.toHaveBeenCalled();
+    expect(mockPrisma.canvasNode.createMany).not.toHaveBeenCalled();
   });
 
   // ─── Versions ──────────────────────────────────────────────────────────────

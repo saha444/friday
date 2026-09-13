@@ -11,6 +11,35 @@ import { CreateRequirementDto } from './dto/create-requirement.dto';
 import { UpdateRequirementDto } from './dto/update-requirement.dto';
 import { RequirementStatus, ChangeState, Priority } from '@prisma/client';
 
+/** Checkable acceptance criterion — the requirement's fulfilment detail. */
+export interface AcceptanceCriterion {
+  text: string;
+  done: boolean;
+  completedAt: string | null;
+}
+
+/**
+ * Stored criteria (Json) → normalized checkable list. Legacy plain strings
+ * become open criteria; malformed entries are dropped.
+ */
+export function normalizeCriteria(raw: unknown): AcceptanceCriterion[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AcceptanceCriterion[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && item.trim()) {
+      out.push({ text: item, done: false, completedAt: null });
+    } else if (item && typeof item === 'object' && typeof (item as Record<string, unknown>).text === 'string') {
+      const t = item as Record<string, unknown>;
+      out.push({
+        text: t.text as string,
+        done: t.done === true,
+        completedAt: typeof t.completedAt === 'string' ? (t.completedAt as string) : null,
+      });
+    }
+  }
+  return out;
+}
+
 @Injectable()
 export class RequirementsService {
   private readonly logger = new Logger(RequirementsService.name);
@@ -25,7 +54,7 @@ export class RequirementsService {
    * Get all requirements for a Band with optional filtering
    */
   async getBandRequirements(bandId: string, status?: RequirementStatus, search?: string) {
-    return this.prisma.requirement.findMany({
+    const rows = await this.prisma.requirement.findMany({
       where: {
         bandId,
         ...(status ? { status } : {}),
@@ -49,6 +78,7 @@ export class RequirementsService {
       },
       orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
     });
+    return rows.map((r) => ({ ...r, acceptanceCriteria: normalizeCriteria(r.acceptanceCriteria) }));
   }
 
   /**
@@ -87,7 +117,7 @@ export class RequirementsService {
       throw new NotFoundException(`Requirement ${reqId} not found in this Band`);
     }
 
-    return requirement;
+    return { ...requirement, acceptanceCriteria: normalizeCriteria(requirement.acceptanceCriteria) };
   }
 
   /**
@@ -128,7 +158,7 @@ export class RequirementsService {
         priority: dto.priority ?? Priority.MEDIUM,
         status: dto.status ?? RequirementStatus.DRAFT,
         changeState: dto.changeState ?? ChangeState.NEW,
-        acceptanceCriteria: dto.acceptanceCriteria ?? [],
+        acceptanceCriteria: normalizeCriteria(dto.acceptanceCriteria) as object,
         order: dto.order ?? 0,
         createdById: userId,
       },
@@ -182,7 +212,8 @@ export class RequirementsService {
         (dto.title && dto.title !== existing.title) ||
         (dto.description && dto.description !== existing.description) ||
         (dto.acceptanceCriteria &&
-          JSON.stringify(dto.acceptanceCriteria) !== JSON.stringify(existing.acceptanceCriteria));
+          JSON.stringify(normalizeCriteria(dto.acceptanceCriteria)) !==
+            JSON.stringify(normalizeCriteria(existing.acceptanceCriteria)));
 
       if (contentChanged && existing.changeState !== ChangeState.NEW) {
         changeState = ChangeState.MODIFIED;
@@ -197,7 +228,9 @@ export class RequirementsService {
         priority: dto.priority,
         status: dto.status,
         changeState,
-        acceptanceCriteria: dto.acceptanceCriteria,
+        acceptanceCriteria: dto.acceptanceCriteria
+          ? (normalizeCriteria(dto.acceptanceCriteria) as object)
+          : undefined,
         order: dto.order,
       },
       include: {

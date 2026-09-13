@@ -1,9 +1,11 @@
 'use client';
 
-import React, { memo, useState } from 'react';
+import React, { memo, useRef, useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { Sparkles, FileText, Plus, X, Loader2, AlertTriangle } from 'lucide-react';
+import { FileText, Eye, FileUp, Loader2, PenLine, AlertTriangle, Check } from 'lucide-react';
+import GeminiIcon from '../GeminiIcon';
 import { useCanvasNodeActions } from './node-context';
+import { renderMarkdown, sectionsToMarkdown } from '../../../lib/markdown';
 
 interface ShellProps {
   selected: boolean;
@@ -54,7 +56,7 @@ export const GeminiCanvasNode = memo(({ id, data, selected }: NodeProps) => {
     <Card selected={selected} accent="border-violet-400/80" style={{ minHeight: data._minHeight as number | undefined }}>
       <Handles />
       <div className="px-3 pt-2.5 pb-1 flex items-center gap-2">
-        <Sparkles className="w-3.5 h-3.5 text-violet-300 shrink-0" />
+        <GeminiIcon className="w-3.5 h-3.5 shrink-0" />
         <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-600">Ask Gemini</span>
       </div>
       <div className="px-3 pb-3 space-y-2">
@@ -79,7 +81,7 @@ export const GeminiCanvasNode = memo(({ id, data, selected }: NodeProps) => {
             </>
           ) : (
             <>
-              <Sparkles className="w-3.5 h-3.5" /> {answer ? 'Ask again' : 'Ask Gemini'}
+              <GeminiIcon className="w-3.5 h-3.5" /> {answer ? 'Ask again' : 'Ask Gemini'}
             </>
           )}
         </button>
@@ -103,35 +105,74 @@ export const GeminiCanvasNode = memo(({ id, data, selected }: NodeProps) => {
 });
 GeminiCanvasNode.displayName = 'GeminiCanvasNode';
 
-// ─── PRD ─────────────────────────────────────────────────────────────────────
+// ─── PRD (markdown) ──────────────────────────────────────────────────────────
 
-interface PrdSection {
-  id: string;
-  title: string;
-  items: string[];
-}
-
+/**
+ * The canvas PRD is a single markdown document. Three ways to create it:
+ * generate (AI), upload a .md/.txt file, or write it manually. Legacy nodes
+ * stored structured sections — those are rendered as a markdown fallback so
+ * nothing is lost, and any edit migrates the node to markdown.
+ */
 export const PrdCanvasNode = memo(({ id, data, selected }: NodeProps) => {
-  const { updateNodeData, generatePrdForNode } = useCanvasNodeActions();
-  const description = (data.description as string) || '';
-  const sections: PrdSection[] = Array.isArray(data.sections) ? (data.sections as PrdSection[]) : [];
+  const { updateNodeData, generatePrdForNode, savePrdForNode } = useCanvasNodeActions();
   const status = (data.status as string) || 'idle'; // idle | loading | error
-  const [newItemSection, setNewItemSection] = useState<string | null>(null);
-  const [newItemText, setNewItemText] = useState('');
+  const source = (data.source as string) || 'manual'; // generated | uploaded | manual
+  const [mode, setMode] = useState<'write' | 'preview'>('write');
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
-  function patchSections(next: PrdSection[]) {
-    updateNodeData(id, { sections: next });
+  async function handleSave() {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await savePrdForNode(id);
+      setJustSaved(true);
+      setTimeout(() => setJustSaved(false), 1600);
+    } finally {
+      setSaving(false);
+    }
   }
 
-  function addItemTo(sectionId: string) {
-    if (!newItemText.trim()) return;
-    patchSections(
-      sections.map((s) =>
-        s.id === sectionId ? { ...s, items: [...s.items, newItemText.trim()] } : s,
-      ),
-    );
-    setNewItemText('');
-    setNewItemSection(null);
+  const legacyMarkdown = !data.content && Array.isArray(data.sections)
+    ? sectionsToMarkdown(
+        (data.title as string) || '',
+        (data.description as string) || '',
+        (data.sections as Array<{ title: string; items: string[] }>) || [],
+      )
+    : '';
+  const content = (data.content as string) || legacyMarkdown;
+
+  function setContent(next: string) {
+    updateNodeData(id, { content: next, ...(source === 'manual' && !data.content ? { source: 'manual' } : {}) });
+  }
+
+  function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 1024 * 1024) {
+      updateNodeData(id, { status: 'error', error: 'File too large (max 1 MB)' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      if (!text.trim()) {
+        updateNodeData(id, { status: 'error', error: 'File is empty' });
+        return;
+      }
+      const firstHeading = text.match(/^#\s+(.+)$/m);
+      updateNodeData(id, {
+        content: text,
+        source: 'uploaded',
+        status: 'idle',
+        error: undefined,
+        ...(firstHeading && !(data.title as string) ? { title: firstHeading[1].trim() } : {}),
+      });
+    };
+    reader.onerror = () => updateNodeData(id, { status: 'error', error: 'Could not read the file' });
+    reader.readAsText(file);
   }
 
   return (
@@ -139,123 +180,134 @@ export const PrdCanvasNode = memo(({ id, data, selected }: NodeProps) => {
       <Handles />
       <div className="px-3 pt-2.5 pb-1 flex items-center gap-2">
         <FileText className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-        <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-600">PRD</span>
-      </div>
-      <div className="px-3 pb-3 space-y-2.5">
-        <div>
-          <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono mb-1">
-            Product description
+        <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-600">PRD · Markdown</span>
+        {source === 'generated' && (
+          <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">
+            generated
+          </span>
+        )}
+        {source === 'uploaded' && (
+          <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            uploaded
+          </span>
+        )}
+        <div className="ml-auto flex items-center gap-1.5">
+          <div className="flex items-center rounded-md border border-[#262626] overflow-hidden">
+            <button
+              onClick={() => setMode('write')}
+              onPointerDown={(e) => e.stopPropagation()}
+              title="Write markdown"
+              className={`px-1.5 py-0.5 ${mode === 'write' ? 'bg-[#1e1e1e] text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+            >
+              <PenLine className="w-3 h-3" />
+            </button>
+            <button
+              onClick={() => setMode('preview')}
+              onPointerDown={(e) => e.stopPropagation()}
+              title="Preview"
+              className={`px-1.5 py-0.5 ${mode === 'preview' ? 'bg-[#1e1e1e] text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+            >
+              <Eye className="w-3 h-3" />
+            </button>
           </div>
-          <textarea
-            value={description}
-            onChange={(e) => updateNodeData(id, { description: e.target.value })}
+          <button
+            onClick={handleSave}
             onPointerDown={(e) => e.stopPropagation()}
-            placeholder="Describe the product or problem this PRD covers…"
-            rows={2}
-            className="w-full resize-none bg-[#161616] border border-[#262626] rounded-md px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-sky-400/50 placeholder:text-zinc-600"
-          />
+            disabled={saving || !content.trim()}
+            title={justSaved ? 'Saved to Band' : 'Save PRD to Band (saves + regenerates architecture)'}
+            className={`flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-colors disabled:opacity-40 ${
+              justSaved
+                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                : 'bg-[#161616] border-[#2c2c2c] text-zinc-300 hover:text-white hover:border-zinc-500'
+            }`}
+          >
+            {saving ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <Check className={`w-3 h-3 ${justSaved ? 'text-emerald-300' : ''}`} />
+            )}
+            <span className={justSaved ? '' : 'hidden sm:inline'}>{justSaved ? 'Saved' : 'Save'}</span>
+          </button>
         </div>
-        <button
-          disabled={status === 'loading' || !description.trim()}
-          onClick={() => generatePrdForNode(id, description.trim())}
+      </div>
+      <div className="px-3 pb-3 space-y-2">
+        <input
+          value={(data.title as string) || ''}
+          onChange={(e) => updateNodeData(id, { title: e.target.value })}
           onPointerDown={(e) => e.stopPropagation()}
-          className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-40 text-sky-200 text-xs font-semibold border border-sky-500/30 transition-colors"
-        >
-          {status === 'loading' ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Generating…
-            </>
-          ) : (
-            <>
-              <Sparkles className="w-3.5 h-3.5" /> {sections.length ? 'Regenerate PRD' : 'Generate PRD'}
-            </>
-          )}
-        </button>
+          placeholder="PRD title"
+          className="w-full bg-transparent text-[13px] font-semibold text-zinc-100 outline-none placeholder:text-zinc-600"
+        />
+
+        {mode === 'write' ? (
+          <textarea
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            onPointerDown={(e) => e.stopPropagation()}
+            placeholder={'# Product Requirements\n\n## Problem\nWhat problem does this solve?\n\n## Functional Points\n- Capability one\n- Capability two\n\n## Non-functional\n- Performance / security / UX targets'}
+            rows={12}
+            spellCheck={false}
+            className="w-full resize-y bg-[#161616] border border-[#262626] rounded-md px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-200 outline-none focus:border-sky-400/50 placeholder:text-zinc-600 font-mono"
+          />
+        ) : (
+          <div
+            className="md-preview w-full max-h-72 overflow-y-auto bg-[#161616] border border-[#262626] rounded-md px-2.5 py-2"
+            dangerouslySetInnerHTML={{ __html: renderMarkdown(content) || '<p class="opacity-50">Nothing to preview yet — write or generate the PRD first.</p>' }}
+          />
+        )}
+
         {status === 'error' && (
           <div className="flex items-start gap-1.5 text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-md px-2 py-1.5">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span>{(data.error as string) || 'PRD generation failed.'}</span>
+            <span>{(data.error as string) || 'PRD operation failed.'}</span>
           </div>
         )}
-        {sections.map((section) => (
-          <div key={section.id} className="space-y-1">
-            <div className="flex items-center gap-1">
-              <span className="text-sky-300 text-xs">§</span>
-              <input
-                value={section.title}
-                onChange={(e) =>
-                  patchSections(
-                    sections.map((s) => (s.id === section.id ? { ...s, title: e.target.value } : s)),
-                  )
-                }
-                onPointerDown={(e) => e.stopPropagation()}
-                className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-zinc-100 outline-none"
-              />
+
+        {/* Generate: brief in, markdown PRD out */}
+        <div className="space-y-1.5 pt-0.5">
+          <div className="flex items-center gap-1.5">
+            <textarea
+              value={(data.brief as string) || ''}
+              onChange={(e) => updateNodeData(id, { brief: e.target.value })}
+              onPointerDown={(e) => e.stopPropagation()}
+              placeholder="Brief: what is the product, who is it for, key capabilities…"
+              rows={2}
+              className="flex-1 resize-none bg-[#161616] border border-[#262626] rounded-md px-2.5 py-1.5 text-[11px] text-zinc-200 outline-none focus:border-violet-400/50 placeholder:text-zinc-600"
+            />
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".md,.markdown,.mdx,.txt"
+              className="hidden"
+              onChange={handleUpload}
+            />
+            <div className="flex flex-col gap-1">
               <button
-                onClick={() => patchSections(sections.filter((s) => s.id !== section.id))}
+                disabled={status === 'loading' || !((data.brief as string) || '').trim()}
+                onClick={() => generatePrdForNode(id, (data.brief as string).trim())}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="text-zinc-600 hover:text-rose-400"
+                title="Generate a markdown PRD from the brief"
+                className="flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-violet-500/15 hover:bg-violet-500/25 disabled:opacity-40 text-violet-200 text-[10px] font-semibold border border-violet-500/30 transition-colors"
               >
-                <X className="w-3 h-3" />
+                {status === 'loading' ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <GeminiIcon className="w-3 h-3" />
+                )}
+                Generate
+              </button>
+              <button
+                onClick={() => fileRef.current?.click()}
+                onPointerDown={(e) => e.stopPropagation()}
+                title="Upload a .md or .txt file as the PRD"
+                className="flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-[#1a1a1a] hover:bg-[#242424] text-zinc-300 text-[10px] font-semibold border border-[#2c2c2c] transition-colors"
+              >
+                <FileUp className="w-3 h-3" />
+                Upload
               </button>
             </div>
-            <ul className="space-y-0.5 pl-4">
-              {section.items.map((item, idx) => (
-                <li key={idx} className="group flex items-start gap-1.5 text-[11px] text-zinc-300">
-                  <span className="text-zinc-600 mt-0.5 shrink-0">•</span>
-                  <span className="flex-1">{item}</span>
-                  <button
-                    onClick={() =>
-                      patchSections(
-                        sections.map((s) =>
-                          s.id === section.id
-                            ? { ...s, items: s.items.filter((_, i) => i !== idx) }
-                            : s,
-                        ),
-                      )
-                    }
-                    onPointerDown={(e) => e.stopPropagation()}
-                    className="opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-rose-400"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {newItemSection === section.id ? (
-              <div className="flex items-center gap-1 pl-4">
-                <input
-                  autoFocus
-                  value={newItemText}
-                  onChange={(e) => setNewItemText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') addItemTo(section.id);
-                    if (e.key === 'Escape') setNewItemSection(null);
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  placeholder="New bullet…"
-                  className="flex-1 min-w-0 bg-transparent text-[11px] text-zinc-200 outline-none placeholder:text-zinc-600"
-                />
-              </div>
-            ) : (
-              <button
-                onClick={() => {
-                  setNewItemSection(section.id);
-                  setNewItemText('');
-                }}
-                onPointerDown={(e) => e.stopPropagation()}
-                className="flex items-center gap-1 pl-4 text-[10px] text-zinc-600 hover:text-zinc-300"
-              >
-                <Plus className="w-3 h-3" /> Add
-              </button>
-            )}
           </div>
-        ))}
-        {sections.length > 0 && (
-          <div className="text-[9px] font-mono text-zinc-600">
-            Advisory planning content — nothing is applied automatically
-          </div>
-        )}
+        </div>
       </div>
     </Card>
   );

@@ -267,7 +267,7 @@ describe('EventsGateway', () => {
       bandId: 'band-1',
       nodeId: null,
       acquire: false,
-    });
+    } as any);
     // No broadcast: a null-id release is rejected so a stale client can't
     // wipe a lock held by another tab of the same user.
     expect(mockServer.to.mock.calls.length).toBe(callsBefore);

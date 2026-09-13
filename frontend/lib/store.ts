@@ -1,15 +1,6 @@
 import { create } from 'zustand';
 
-export type WorkspaceTab =
-  | 'canvas'
-  | 'overview'
-  | 'prd'
-  | 'stage'
-  | 'architecture'
-  | 'decisions'
-  | 'code'
-  | 'tasks'
-  | 'traceability';
+export type WorkspaceTab = 'canvas' | 'overview' | 'prd' | 'code';
 
 export interface User {
   id: string;
@@ -33,7 +24,6 @@ interface WorkspaceState {
   bands: Band[];
   activeBand: Band | null;
   isHomeView: boolean;
-  activeDmUser: User | null;
   activeTab: WorkspaceTab;
   activeFilePath: string | null;
   isRightPanelOpen: boolean;
@@ -45,7 +35,6 @@ interface WorkspaceState {
   setBands: (bands: Band[]) => void;
   setActiveBand: (band: Band | null) => void;
   setIsHomeView: (isHome: boolean) => void;
-  setActiveDmUser: (user: User | null) => void;
   setActiveTab: (tab: WorkspaceTab) => void;
   setActiveFilePath: (path: string | null) => void;
   toggleRightPanel: () => void;
@@ -67,7 +56,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   bands: [],
   activeBand: null,
   isHomeView: false,
-  activeDmUser: null,
   activeTab: 'canvas',
   activeFilePath: null,
   isRightPanelOpen: true,
@@ -86,7 +74,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
     set({
       isHomeView,
     }),
-  setActiveDmUser: (activeDmUser) => set({ activeDmUser }),
   setActiveTab: (activeTab) => set({ activeTab }),
   setActiveFilePath: (activeFilePath) => set({ activeFilePath, activeTab: 'code' }),
   toggleRightPanel: () => set((state) => ({ isRightPanelOpen: !state.isRightPanelOpen })),

@@ -18,7 +18,7 @@ interface CrewPanelProps {
 }
 
 export default function CrewPanel({ width }: CrewPanelProps) {
-  const { activeBand, user, setIsHomeView, setActiveDmUser } = useWorkspaceStore();
+  const { activeBand, user } = useWorkspaceStore();
   const [members, setMembers] = useState<any[]>([]);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [isUpdatingColor, setIsUpdatingColor] = useState(false);
@@ -42,11 +42,6 @@ export default function CrewPanel({ width }: CrewPanelProps) {
     } catch (err) {
       console.error('Failed to load band members', err);
     }
-  }
-
-  function handleStartDmWithMember(targetUser: any) {
-    setActiveDmUser(targetUser);
-    setIsHomeView(true);
   }
 
   async function handlePickSignatureColor(color: string) {
@@ -95,8 +90,7 @@ export default function CrewPanel({ width }: CrewPanelProps) {
                 return (
                 <div
                   key={m.id}
-                  onClick={() => handleStartDmWithMember(m.user)}
-                  className="px-2.5 py-2 rounded-lg hover:bg-[#161616] flex items-center space-x-2.5 cursor-pointer group transition-colors"
+                  className="px-2.5 py-2 rounded-lg hover:bg-[#161616] flex items-center space-x-2.5 group transition-colors"
                 >
                   <div className="relative shrink-0">
                     <img
@@ -163,8 +157,7 @@ export default function CrewPanel({ width }: CrewPanelProps) {
                 return (
                 <div
                   key={m.id}
-                  onClick={() => handleStartDmWithMember(m.user)}
-                  className="px-2.5 py-2 rounded-lg hover:bg-[#161616] flex items-center space-x-2.5 cursor-pointer group transition-colors"
+                  className="px-2.5 py-2 rounded-lg hover:bg-[#161616] flex items-center space-x-2.5 group transition-colors"
                 >
                   <div className="relative shrink-0">
                     <img
@@ -216,8 +209,7 @@ export default function CrewPanel({ width }: CrewPanelProps) {
                 return (
                 <div
                   key={m.id}
-                  onClick={() => handleStartDmWithMember(m.user)}
-                  className="px-2.5 py-2 rounded-lg hover:bg-[#161616] flex items-center space-x-2.5 cursor-pointer group transition-colors"
+                  className="px-2.5 py-2 rounded-lg hover:bg-[#161616] flex items-center space-x-2.5 group transition-colors"
                 >
                   <div className="relative shrink-0">
                     <img

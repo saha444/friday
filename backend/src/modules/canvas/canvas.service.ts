@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -245,6 +246,34 @@ export class CanvasService {
     const viewport = dto.viewport
       ? ({ x: dto.viewport.x ?? 0, y: dto.viewport.y ?? 0, zoom: dto.viewport.zoom ?? 1 } as Prisma.InputJsonValue)
       : undefined;
+
+    // Defense in depth: node/edge ids are global primary keys. A stale client
+    // (e.g. a debounced save that fired after a page/band switch) can submit
+    // ids that already belong to a DIFFERENT page of this band. Silently
+    // writing them would corrupt the other page, so reject with a clear 409.
+    const nodeIds = nodes.map((n) => n.id).filter(Boolean);
+    const edgeIds = edges.map((e) => e.id).filter(Boolean);
+    const [nodeConflicts, edgeConflicts] = await Promise.all([
+      nodeIds.length
+        ? this.prisma.canvasNode.findMany({
+            where: { bandId, id: { in: nodeIds }, pageId: { not: pageId } },
+            select: { id: true },
+            take: 1,
+          })
+        : Promise.resolve([]),
+      edgeIds.length
+        ? this.prisma.canvasEdge.findMany({
+            where: { bandId, id: { in: edgeIds }, pageId: { not: pageId } },
+            select: { id: true },
+            take: 1,
+          })
+        : Promise.resolve([]),
+    ]);
+    if (nodeConflicts.length > 0 || edgeConflicts.length > 0) {
+      throw new ConflictException(
+        'Canvas save conflict: this page references node or edge ids that already belong to another page. Reload the canvas and retry.',
+      );
+    }
 
     const draft = await this.prisma.$transaction(async (tx) => {
       const draftRow = await tx.canvasDraft.upsert({

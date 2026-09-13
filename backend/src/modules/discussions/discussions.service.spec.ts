@@ -7,6 +7,7 @@ import { DiscussionStatus, BandMemberRole } from '@prisma/client';
 describe('DiscussionsService', () => {
   let service: DiscussionsService;
   let mockPrisma: any;
+  let mockEvents: any;
 
   beforeEach(() => {
     mockPrisma = {
@@ -25,7 +26,8 @@ describe('DiscussionsService', () => {
         findUnique: vi.fn(),
       },
     };
-    service = new DiscussionsService(mockPrisma);
+    mockEvents = { emitToBand: vi.fn() };
+    service = new DiscussionsService(mockPrisma, mockEvents);
   });
 
   it('builds a case-insensitive chat search across title, description, code and replies', async () => {
@@ -59,6 +61,54 @@ describe('DiscussionsService', () => {
     expect(where.status).toBe(DiscussionStatus.OPEN);
   });
 
+  it('filters to anchored discussions (filePath not null) when anchored=true', async () => {
+    mockPrisma.discussion.findMany.mockResolvedValue([]);
+
+    await service.getBandDiscussions('band-1', undefined, undefined, undefined, true);
+
+    const where = mockPrisma.discussion.findMany.mock.calls[0][0].where;
+    expect(where.filePath).toEqual({ not: null });
+  });
+
+  describe('realtime events', () => {
+    it('createDiscussion broadcasts discussion:created with the flattened author', async () => {
+      mockPrisma.discussion.create.mockResolvedValue({
+        id: 'disc-new',
+        bandId: 'band-1',
+        title: 'Anchor question',
+        filePath: 'src/a.ts',
+        author: { id: 'u1', displayName: 'Alice', signatureColor: '#9775fa' },
+      });
+
+      const created = await service.createDiscussion('band-1', 'u1', {
+        title: 'Anchor question',
+        filePath: 'src/a.ts',
+      } as any);
+
+      expect(mockEvents.emitToBand).toHaveBeenCalledWith('band-1', 'discussion:created', {
+        ...created,
+        author: expect.objectContaining({ id: 'u1', displayName: 'Alice' }),
+      });
+    });
+
+    it('addReply broadcasts discussion:reply with the discussion id', async () => {
+      mockPrisma.discussion.findUnique.mockResolvedValue({ id: 'disc-1', bandId: 'band-1' });
+      mockPrisma.discussionReply.create.mockResolvedValue({
+        id: 'reply-1',
+        discussionId: 'disc-1',
+        content: 'On it.',
+        author: { id: 'u2', displayName: 'Bob', signatureColor: '#4dabf7' },
+      });
+
+      await service.addReply('disc-1', 'u2', { content: 'On it.' });
+
+      expect(mockEvents.emitToBand).toHaveBeenCalledWith('band-1', 'discussion:reply', {
+        discussionId: 'disc-1',
+        reply: expect.objectContaining({ id: 'reply-1', content: 'On it.' }),
+      });
+    });
+  });
+
   describe('deleteDiscussion', () => {
     beforeEach(() => {
       mockPrisma.discussion.findFirst.mockResolvedValue({
@@ -77,7 +127,10 @@ describe('DiscussionsService', () => {
       const res = await service.deleteDiscussion('band-1', 'admin-1', 'disc-1');
 
       expect(mockPrisma.discussion.delete).toHaveBeenCalledWith({ where: { id: 'disc-1' } });
-      expect(res.id).toBe('disc-1');
+      expect(res).toEqual({ success: true });
+      expect(mockEvents.emitToBand).toHaveBeenCalledWith('band-1', 'discussion:deleted', {
+        id: 'disc-1',
+      });
     });
 
     it('forbids a regular MEMBER from deleting', async () => {

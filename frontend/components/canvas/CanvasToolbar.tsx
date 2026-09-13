@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import {
-  Sparkles,
   FileText,
   Box,
   Workflow,
@@ -10,9 +9,19 @@ import {
   CheckSquare,
   ImageUp,
   ChevronDown,
+  MessageSquare,
+  Play,
+  Square,
+  Diamond,
+  Circle,
+  ArrowRight,
+  Trash2,
 } from 'lucide-react';
 import type { CanvasNodeType } from '../../lib/canvas-types';
 import { FLOW_TEMPLATES } from './flowchart-templates';
+import GeminiIcon from './GeminiIcon';
+
+export type FlowShape = 'start' | 'process' | 'decision' | 'end';
 
 const MIME = 'application/friday-canvas';
 
@@ -66,19 +75,69 @@ interface CanvasToolbarProps {
   onCreateAtCenter: (type: CanvasNodeType) => void;
   onGenerateArchitecture: () => void;
   onPlaceTemplate: (templateId: string) => void;
+  onOpenDiscussions?: () => void;
+  /** Manual flowchart: add a node of the given shape at the viewport center. */
+  onAddFlowNode?: (shape: FlowShape) => void;
+  /** Manual flowchart: enter arrow-drawing (connect) mode. */
+  onStartConnect?: () => void;
 }
 
 export default function CanvasToolbar({
   onCreateAtCenter,
   onGenerateArchitecture,
   onPlaceTemplate,
+  onOpenDiscussions,
+  onAddFlowNode,
+  onStartConnect,
 }: CanvasToolbarProps) {
   const [flowMenuOpen, setFlowMenuOpen] = useState(false);
+
+  const flowShapes: Array<{ shape: FlowShape; label: string; icon: React.ReactNode }> = [
+    { shape: 'start', label: 'Start', icon: <Play className="w-4 h-4 text-emerald-300" /> },
+    { shape: 'process', label: 'Step', icon: <Square className="w-4 h-4 text-sky-300" /> },
+    { shape: 'decision', label: 'Decision', icon: <Diamond className="w-4 h-4 text-amber-300" /> },
+    { shape: 'end', label: 'End', icon: <Circle className="w-4 h-4 text-rose-300" /> },
+  ];
 
   return (
     <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 select-none">
       {flowMenuOpen && (
         <div className="absolute bottom-11 left-1/2 -translate-x-1/2 w-64 rounded-xl bg-[#101010] border border-[#2c2c2c] shadow-2xl overflow-hidden animate-fade-in">
+          {/* Manual flowchart builder */}
+          <div className="px-3 py-2.5 border-b border-[#1e1e1e]">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mb-2">
+              Manual flowchart
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {flowShapes.map((s) => (
+                <button
+                  key={s.shape}
+                  onClick={() => onAddFlowNode?.(s.shape)}
+                  title={`Add a ${s.label} node`}
+                  className="flex flex-col items-center gap-1 px-1 py-2 rounded-lg bg-[#141414] border border-[#262626] hover:border-zinc-500 hover:bg-[#181818] transition-colors"
+                >
+                  {s.icon}
+                  <span className="text-[9px] text-zinc-400">{s.label}</span>
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => {
+                onStartConnect?.();
+                setFlowMenuOpen(false);
+              }}
+              className="mt-2 w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-[#141414] border border-[#262626] hover:border-zinc-500 hover:bg-[#181818] text-[11px] font-medium text-zinc-200 transition-colors"
+              title="Draw an arrow between two nodes"
+            >
+              <ArrowRight className="w-3.5 h-3.5 text-teal-300" />
+              Connect two nodes
+            </button>
+            <p className="mt-2 flex items-center gap-1 text-[9px] text-zinc-600">
+              <Trash2 className="w-3 h-3 shrink-0" />
+              Select a node and press Delete (or drop it on the trash) to discard it.
+            </p>
+          </div>
+          {/* Templates */}
           <div className="px-3 py-2 border-b border-[#1e1e1e] text-[10px] font-mono uppercase tracking-wider text-zinc-500">
             Flowchart templates
           </div>
@@ -102,7 +161,7 @@ export default function CanvasToolbar({
       )}
       <div className="flex items-center gap-0.5 rounded-xl bg-[#0c0c0c]/95 backdrop-blur-md border border-[#262626] shadow-2xl px-1.5 py-1">
         <ToolbarItem
-          icon={<Sparkles className="w-4 h-4 text-violet-300" />}
+          icon={<GeminiIcon className="w-4 h-4" />}
           label="Ask Gemini"
           onClick={() => onCreateAtCenter('GEMINI')}
           onDragStart={(e) => setDragPayload(e, { kind: 'node', type: 'GEMINI' })}
@@ -153,6 +212,12 @@ export default function CanvasToolbar({
           label="Upload"
           onClick={() => onCreateAtCenter('IMAGE')}
           onDragStart={(e) => setDragPayload(e, { kind: 'node', type: 'IMAGE' })}
+        />
+        <div className="w-px h-5 bg-[#222222] mx-0.5" />
+        <ToolbarItem
+          icon={<MessageSquare className="w-4 h-4 text-violet-300" />}
+          label="Code Discussions"
+          onClick={onOpenDiscussions}
         />
       </div>
     </div>

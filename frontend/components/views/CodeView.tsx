@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
+import { getSocket } from '../../lib/socket';
 import { signatureColorFor } from '../../lib/signature-colors';
 
 function detectLanguage(filePath: string): string {
@@ -356,6 +357,57 @@ export default function CodeView() {
     }
   }
 
+  // ── Realtime: anchored discussions update without a refresh ─────────────
+  useEffect(() => {
+    if (!activeBand) return;
+    const socket = getSocket();
+
+    const onCreated = (d: any) => {
+      if (!d?.filePath) return; // anchored discussions only
+      loadDiscussions(activeSearch);
+    };
+    const onReply = (data: any) => {
+      if (!data?.discussionId || !data.reply) return;
+      if (activeThreadId && data.discussionId === activeThreadId) {
+        setThread((prev: any) => {
+          if (!prev || prev.id !== data.discussionId) return prev;
+          // De-dup: my own reply was already appended optimistically.
+          if ((prev.replies || []).some((r: any) => r.id === data.reply.id)) return prev;
+          return { ...prev, replies: [...(prev.replies || []), data.reply] };
+        });
+      }
+      setDiscussions((prev) =>
+        prev.map((d) =>
+          d.id === data.discussionId
+            ? { ...d, _count: { ...d._count, replies: (d._count?.replies || 0) + 1 } }
+            : d,
+        ),
+      );
+    };
+    const onUpdated = (d: any) => {
+      if (!d?.id) return;
+      setDiscussions((prev) => prev.map((x) => (x.id === d.id ? { ...x, status: d.status } : x)));
+      setThread((prev: any) => (prev && prev.id === d.id ? { ...prev, status: d.status } : prev));
+    };
+    const onDeleted = (data: any) => {
+      if (!data?.id) return;
+      setDiscussions((prev) => prev.filter((x) => x.id !== data.id));
+      if (activeThreadId === data.id) closeThread();
+    };
+
+    socket.on('discussion:created', onCreated);
+    socket.on('discussion:reply', onReply);
+    socket.on('discussion:updated', onUpdated);
+    socket.on('discussion:deleted', onDeleted);
+    return () => {
+      socket.off('discussion:created', onCreated);
+      socket.off('discussion:reply', onReply);
+      socket.off('discussion:updated', onUpdated);
+      socket.off('discussion:deleted', onDeleted);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeBand?.id, activeSearch, activeThreadId]);
+
   async function handleCreateDiscussion(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBand || !discussionTitle.trim()) return;
@@ -443,7 +495,7 @@ function renderUnifiedDiff(patch: string) {
             </p>
           </div>
           <button
-            onClick={() => setActiveTab('traceability')}
+            onClick={() => setActiveTab('overview')}
             className="px-4 py-2 rounded-lg bg-[#161616] hover:bg-[#1e1e1e] text-xs font-semibold text-zinc-200 border border-[#262626] transition-colors"
           >
             Connect a repository →

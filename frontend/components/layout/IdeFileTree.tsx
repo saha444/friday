@@ -309,15 +309,15 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
             </div>
             {connectedRepo ? (
               <button
-                onClick={() => setActiveTab('traceability')}
+                onClick={() => setActiveTab('overview')}
                 className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 px-1.5 py-0.5 rounded border border-emerald-500/20 truncate max-w-[120px] transition-colors"
-                title={`Connected: ${connectedRepo.fullName} (Click to open Git & Traceability)`}
+                title={`Connected: ${connectedRepo.fullName} (Click to open Product Overview)`}
               >
                 {connectedRepo.name || connectedRepo.fullName}
               </button>
             ) : (
               <button
-                onClick={() => setActiveTab('traceability')}
+                onClick={() => setActiveTab('overview')}
                 className="text-[10px] text-zinc-400 hover:text-white flex items-center space-x-1 transition-colors"
                 title="Connect GitHub App repo"
               >
@@ -369,7 +369,7 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
                 </p>
                 {!connectedRepo && (
                   <button
-                    onClick={() => setActiveTab('traceability')}
+                    onClick={() => setActiveTab('overview')}
                     className="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300"
                   >
                     Connect a GitHub repository →

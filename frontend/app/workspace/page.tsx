@@ -8,12 +8,7 @@ import CrewPanel from '../../components/layout/CrewPanel';
 import HomeView from '../../components/views/HomeView';
 import OverviewView from '../../components/views/OverviewView';
 import PrdView from '../../components/views/PrdView';
-import StageView from '../../components/views/StageView';
-import ArchitectureView from '../../components/views/ArchitectureView';
 import CodeView from '../../components/views/CodeView';
-import TasksView from '../../components/views/TasksView';
-import DecisionsView from '../../components/views/DecisionsView';
-import TraceabilityView from '../../components/views/TraceabilityView';
 import CanvasView from '../../components/canvas/CanvasView';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
@@ -46,6 +41,13 @@ export default function WorkspacePage() {
   useEffect(() => {
     if (activeBand) setActiveTab('canvas');
   }, [activeBand?.id]);
+
+  // Guard against stale tab values (e.g. deep links to retired views).
+  useEffect(() => {
+    if (!['canvas', 'overview', 'prd', 'code'].includes(activeTab)) {
+      setActiveTab('canvas');
+    }
+  }, [activeTab]);
 
   // Column Resizing States for Band Workspace
   const [leftExplorerWidth, setLeftExplorerWidth] = useState(260);
@@ -198,12 +200,7 @@ export default function WorkspacePage() {
                 {activeTab === 'canvas' && <CanvasView />}
                 {activeTab === 'overview' && <OverviewView />}
                 {activeTab === 'prd' && <PrdView />}
-                {activeTab === 'stage' && <StageView />}
-                {activeTab === 'architecture' && <ArchitectureView />}
-                {activeTab === 'decisions' && <DecisionsView />}
                 {activeTab === 'code' && <CodeView />}
-                {activeTab === 'tasks' && <TasksView />}
-                {activeTab === 'traceability' && <TraceabilityView />}
               </div>
             </main>
 

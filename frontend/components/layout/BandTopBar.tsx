@@ -11,11 +11,6 @@ import {
   PenTool,
   Layers,
   FileText,
-  Paintbrush,
-  Network,
-  Scale,
-  CheckSquare,
-  GitBranch,
   Plus,
   X,
 } from 'lucide-react';
@@ -23,14 +18,10 @@ import { useWorkspaceStore } from '../../lib/store';
 import { useCanvasStore } from '../../lib/canvas-store';
 
 const VIEWS: Array<{ id: any; label: string; icon: (cls: string) => React.ReactNode }> = [
+  { id: 'canvas', label: 'Canvas', icon: (cls) => <PenTool className={cls} /> },
   { id: 'overview', label: 'Product Overview', icon: (cls) => <Layers className={cls} /> },
   { id: 'prd', label: 'Product Requirements', icon: (cls) => <FileText className={cls} /> },
-  { id: 'stage', label: 'Stage (whiteboard)', icon: (cls) => <Paintbrush className={cls} /> },
-  { id: 'architecture', label: 'Architecture', icon: (cls) => <Network className={cls} /> },
-  { id: 'decisions', label: 'Decision Logs', icon: (cls) => <Scale className={cls} /> },
   { id: 'code', label: 'Code View', icon: (cls) => <Code2 className={cls} /> },
-  { id: 'tasks', label: 'Tasklist', icon: (cls) => <CheckSquare className={cls} /> },
-  { id: 'traceability', label: 'Git & Traceability', icon: (cls) => <GitBranch className={cls} /> },
 ];
 
 export default function BandTopBar() {

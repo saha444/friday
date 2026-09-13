@@ -9,6 +9,8 @@ export interface CanvasNodeActions {
   askGeminiForNode: (nodeId: string, question: string) => void;
   /** Generate a structured PRD into this PRD node. */
   generatePrdForNode: (nodeId: string, description: string) => void;
+  /** Immediately save this PRD node to the Band (PRD version + architecture regen). */
+  savePrdForNode: (nodeId: string) => Promise<void>;
   /** Store an uploaded image into this image node. */
   uploadImageToNode: (nodeId: string, file: File) => void;
 }
@@ -18,6 +20,7 @@ export const CanvasNodeContext = createContext<CanvasNodeActions>({
   openPage: () => {},
   askGeminiForNode: () => {},
   generatePrdForNode: () => {},
+  savePrdForNode: async () => {},
   uploadImageToNode: () => {},
 });
 
