@@ -25,6 +25,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private readonly logger = new Logger(EventsGateway.name);
   private userSocketMap = new Map<string, Set<string>>(); // userId -> Set<socketId>
+  private bandSockets = new Map<string, Map<string, { userId: string; username: string }>>(); // bandId -> userId -> member
 
   constructor(
     private readonly jwtService: JwtService,
@@ -50,6 +51,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         const userId = decoded.sub || decoded.id;
         if (userId) {
           client.data.userId = userId;
+          client.data.username = decoded.username || userId;
           if (!this.userSocketMap.has(userId)) {
             this.userSocketMap.set(userId, new Set());
           }
@@ -75,7 +77,21 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         this.userSocketMap.delete(userId);
       }
     }
+    for (const [bandId, members] of this.bandSockets) {
+      if (members.has(userId)) {
+        members.delete(userId);
+        this.emitPresence(bandId);
+      }
+    }
     this.logger.debug(`Socket disconnected: ${client.id}`);
+  }
+
+  private emitPresence(bandId: string) {
+    const members = this.bandSockets.get(bandId);
+    const payload = members
+      ? [...members.values()].map(({ userId, username }) => ({ userId, username }))
+      : [];
+    this.server?.to(`band:${bandId}`).emit('canvas:presence', { bandId, members: payload });
   }
 
   @SubscribeMessage('join:band')
@@ -85,6 +101,17 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     if (data?.bandId) {
       client.join(`band:${data.bandId}`);
+      const userId = client.data.userId;
+      if (userId) {
+        if (!this.bandSockets.has(data.bandId)) {
+          this.bandSockets.set(data.bandId, new Map());
+        }
+        this.bandSockets.get(data.bandId)!.set(userId, {
+          userId,
+          username: client.data.username || userId,
+        });
+        this.emitPresence(data.bandId);
+      }
       this.logger.debug(`Socket ${client.id} joined room band:${data.bandId}`);
       return { status: 'joined', room: `band:${data.bandId}` };
     }
@@ -98,10 +125,20 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     if (data?.bandId) {
       client.leave(`band:${data.bandId}`);
+      const userId = client.data.userId;
+      if (userId) {
+        this.bandSockets.get(data.bandId)?.delete(userId);
+        this.emitPresence(data.bandId);
+      }
       this.logger.debug(`Socket ${client.id} left room band:${data.bandId}`);
       return { status: 'left', room: `band:${data.bandId}` };
     }
     return { status: 'error', message: 'Missing bandId' };
+  }
+
+  /** Currently-connected members of a band (for "active edits" awareness). */
+  getBandPresence(bandId: string): Array<{ userId: string; username: string }> {
+    return [...(this.bandSockets.get(bandId)?.values() ?? [])];
   }
 
   /** Emit to all members of a band */

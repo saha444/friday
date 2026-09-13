@@ -16,6 +16,8 @@ import {
   Trash2,
   RefreshCw,
   ArrowRight,
+  AlertTriangle,
+  Code2,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
@@ -34,81 +36,6 @@ function detectLanguage(filePath: string): string {
   return 'plaintext';
 }
 
-const sampleFiles: Record<string, { language: string; content: string }> = {
-  'prisma/schema.prisma': {
-    language: 'prisma',
-    content: `datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
-}
-
-generator client {
-  provider = "prisma-client-js"
-}
-
-model User {
-  id          String   @id @default(cuid())
-  username    String   @unique
-  displayName String   @map("display_name")
-  email       String?  @unique
-  createdAt   DateTime @default(now())
-}`,
-  },
-  'backend/src/modules/requirements/requirements.service.ts': {
-    language: 'typescript',
-    content: `import { Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService } from '../../prisma/prisma.service';
-
-@Injectable()
-export class RequirementsService {
-  constructor(private readonly prisma: PrismaService) {}
-
-  async getLivingPrd(bandId: string) {
-    return this.prisma.livingPrd.findUnique({
-      where: { bandId },
-      include: { requirements: true, versions: true },
-    });
-  }
-}`,
-  },
-  'backend/src/modules/requirements/requirements.controller.ts': {
-    language: 'typescript',
-    content: `import { Controller, Get, Param, UseGuards } from '@nestjs/common';
-import { RequirementsService } from './requirements.service';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-
-@Controller('bands/:bandId/requirements')
-@UseGuards(JwtAuthGuard)
-export class RequirementsController {
-  constructor(private readonly service: RequirementsService) {}
-
-  @Get()
-  async getRequirements(@Param('bandId') bandId: string) {
-    return this.service.findAll(bandId);
-  }
-}`,
-  },
-  'backend/src/app.module.ts': {
-    language: 'typescript',
-    content: `import { Module } from '@nestjs/common';
-import { RequirementsModule } from './modules/requirements/requirements.module';
-import { TasksModule } from './modules/tasks/tasks.module';
-import { DecisionsModule } from './modules/decisions/decisions.module';
-
-@Module({
-  imports: [RequirementsModule, TasksModule, DecisionsModule],
-})
-export class AppModule {}`,
-  },
-  'prd.md': {
-    language: 'markdown',
-    content: `# Friday — Project-Centric Collaborative Workspace
-Connected to Friday Code & Architecture Memory.
-Traceability links code commits directly to PRD requirements.`,
-  },
-};
-
 export default function CodeView() {
   const {
     activeBand,
@@ -117,17 +44,16 @@ export default function CodeView() {
     inspectionContext,
     setInspectionContext,
     user,
+    setActiveTab,
   } = useWorkspaceStore();
 
   const selectedFile =
-    activeFilePath ||
-    inspectionContext?.files?.[0]?.filename ||
-    'backend/src/modules/requirements/requirements.service.ts';
+    activeFilePath || inspectionContext?.files?.[0]?.filename || null;
 
-  const [fileContent, setFileContent] = useState<string>(
-    sampleFiles[selectedFile]?.content ||
-      `// Viewing ${selectedFile}\n// Connected to Friday Code & Architecture Memory\n`
-  );
+  const [repo, setRepo] = useState<any | null>(null);
+  const [repoChecked, setRepoChecked] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [fileContent, setFileContent] = useState<string>('');
   const [isLoadingFile, setIsLoadingFile] = useState(false);
   const [viewMode, setViewMode] = useState<'diff' | 'code'>('diff');
   const [discussions, setDiscussions] = useState<any[]>([]);
@@ -270,29 +196,49 @@ export default function CodeView() {
     document.body.style.userSelect = 'none';
   }
 
+  // Check whether this Band has a connected GitHub repository
+  useEffect(() => {
+    if (!activeBand) {
+      setRepo(null);
+      setRepoChecked(true);
+      return;
+    }
+    let cancelled = false;
+    setRepoChecked(false);
+    api
+      .get(`/github/bands/${activeBand.id}/repository`)
+      .then((res: any) => !cancelled && setRepo(res))
+      .catch(() => !cancelled && setRepo(null))
+      .finally(() => !cancelled && setRepoChecked(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBand]);
+
   useEffect(() => {
     let isCancelled = false;
     async function fetchLiveFile() {
-      setIsLoadingFile(true);
-      if (activeBand) {
-        try {
-          const res = await api.get(`/github/bands/${activeBand.id}/file?path=${encodeURIComponent(selectedFile)}`);
-          if (!isCancelled && res) {
-            setFileContent(typeof res === 'string' ? res : res.content || '');
-            setIsLoadingFile(false);
-            return;
-          }
-        } catch {
-          // Fallback to sample or generated file content
-        }
-      }
-
-      if (!isCancelled) {
-        const content =
-          sampleFiles[selectedFile]?.content ||
-          `// Content for ${selectedFile}\n// Linked to Living PRD & Architecture Graph\n`;
-        setFileContent(content);
+      if (!activeBand || !selectedFile) {
+        setFileContent('');
+        setFileError(null);
         setIsLoadingFile(false);
+        return;
+      }
+      setIsLoadingFile(true);
+      setFileError(null);
+      try {
+        const res = await api.get(`/github/bands/${activeBand.id}/file?path=${encodeURIComponent(selectedFile)}`);
+        if (!isCancelled) {
+          setFileContent(typeof res === 'string' ? res : res.content || '');
+          setIsLoadingFile(false);
+        }
+      } catch (err: any) {
+        // No fabricated fallbacks — surface the real error state
+        if (!isCancelled) {
+          setFileContent('');
+          setFileError(err?.message || 'Could not load this file from the connected repository.');
+          setIsLoadingFile(false);
+        }
       }
     }
 
@@ -321,7 +267,8 @@ export default function CodeView() {
   async function loadDiscussions(search?: string) {
     if (!activeBand) return;
     try {
-      const params = new URLSearchParams({ filePath: selectedFile });
+      const params = new URLSearchParams();
+      if (selectedFile) params.set('filePath', selectedFile);
       if (search) params.set('search', search);
       const data = await api.get(`/bands/${activeBand.id}/discussions?${params.toString()}`);
       setDiscussions(data || []);
@@ -441,7 +388,7 @@ export default function CodeView() {
     try {
       const res = await api.post('/ai/explain-code', {
         code: fileContent,
-        language: sampleFiles[selectedFile]?.language || 'typescript',
+        language: detectLanguage(selectedFile || ''),
       });
       setAiExplanation(res.explanation);
     } catch (err: any) {
@@ -479,6 +426,32 @@ function renderUnifiedDiff(patch: string) {
     </div>
   );
 }
+
+  // No repository connected and no inspection context — show the honest
+  // empty state instead of fabricated content (Code is VIEW-ONLY).
+  if (repoChecked && !repo && !inspectionContext) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center h-full bg-[#000000] p-6 select-none">
+        <div className="p-8 rounded-2xl bg-[#0c0c0c] border border-[#262626] max-w-md text-center space-y-4 shadow-2xl">
+          <div className="w-14 h-14 rounded-2xl bg-[#cbd5e1]/10 border border-[#cbd5e1]/30 text-zinc-300 flex items-center justify-center mx-auto">
+            <Code2 className="w-7 h-7" />
+          </div>
+          <div>
+            <h4 className="text-base font-bold text-white mb-1">Code unavailable</h4>
+            <p className="text-xs text-zinc-400 leading-relaxed">
+              Connect or configure a GitHub repository to view the project's codebase here.
+            </p>
+          </div>
+          <button
+            onClick={() => setActiveTab('traceability')}
+            className="px-4 py-2 rounded-lg bg-[#161616] hover:bg-[#1e1e1e] text-xs font-semibold text-zinc-200 border border-[#262626] transition-colors"
+          >
+            Connect a repository →
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 flex h-full bg-[#000000] overflow-hidden select-none">
@@ -559,10 +532,12 @@ function renderUnifiedDiff(patch: string) {
         {/* Editor Tab bar */}
         <div className="h-11 border-b border-[#1a1a1a] px-4 flex items-center justify-between bg-[#0a0a0a] shrink-0">
           <div className="flex items-center space-x-2.5">
-            <span className="text-sm font-mono text-zinc-200">{selectedFile}</span>
-            <span className="text-xs text-zinc-500 font-mono">
-              ({detectLanguage(selectedFile)})
-            </span>
+            <span className="text-sm font-mono text-zinc-200">{selectedFile || 'No file selected'}</span>
+            {selectedFile && (
+              <span className="text-xs text-zinc-500 font-mono">
+                ({detectLanguage(selectedFile)})
+              </span>
+            )}
             {isLoadingFile && <RefreshCw className="w-3 h-3 text-zinc-500 animate-spin" />}
           </div>
 
@@ -591,13 +566,26 @@ function renderUnifiedDiff(patch: string) {
         <div className="flex-1 relative bg-[#000000] overflow-hidden font-editor">
           {inspectionContext && viewMode === 'diff' && activeFileDiff ? (
             renderUnifiedDiff(activeFileDiff)
+          ) : fileError ? (
+            <div className="h-full flex flex-col items-center justify-center gap-3 p-6">
+              <AlertTriangle className="w-6 h-6 text-rose-400" />
+              <p className="text-sm text-zinc-300">{fileError}</p>
+              <p className="text-xs text-zinc-500 max-w-sm text-center">
+                The file may not exist on the connected branch, or the repository connection needs
+                to be refreshed in Git &amp; Traceability.
+              </p>
+            </div>
+          ) : !selectedFile ? (
+            <div className="h-full flex flex-col items-center justify-center gap-2 p-6">
+              <FileCode className="w-6 h-6 text-zinc-600" />
+              <p className="text-sm text-zinc-400">Select a file from the repository tree to view it.</p>
+            </div>
           ) : (
             <Editor
               height="100%"
               theme="vs-dark"
-              language={detectLanguage(selectedFile)}
+              language={detectLanguage(selectedFile || '')}
               value={fileContent}
-              onChange={(val) => setFileContent(val || '')}
               onMount={handleEditorMount}
               options={{
                 fontSize: 14,
@@ -607,7 +595,7 @@ function renderUnifiedDiff(patch: string) {
                 lineNumbers: 'on',
                 folding: true,
                 automaticLayout: true,
-                readOnly: false,
+                readOnly: true,
               }}
             />
           )}
@@ -652,7 +640,7 @@ function renderUnifiedDiff(patch: string) {
             <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
               Anchored Discussions ({discussions.length})
             </span>
-            <span className="text-[10px] text-zinc-500 font-mono">{selectedFile.split('/').pop()}</span>
+            <span className="text-[10px] text-zinc-500 font-mono">{(selectedFile || '').split('/').pop()}</span>
           </div>
           {/* Chat search: matches discussion text and replies */}
           <div className="relative">

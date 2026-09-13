@@ -31,6 +31,8 @@ export const api = {
   get: <T = any>(url: string) => fetchApi<T>(url, { method: 'GET' }),
   post: <T = any>(url: string, body?: any) =>
     fetchApi<T>(url, { method: 'POST', body: body ? JSON.stringify(body) : undefined }),
+  put: <T = any>(url: string, body?: any) =>
+    fetchApi<T>(url, { method: 'PUT', body: body ? JSON.stringify(body) : undefined }),
   patch: <T = any>(url: string, body?: any) =>
     fetchApi<T>(url, { method: 'PATCH', body: body ? JSON.stringify(body) : undefined }),
   delete: <T = any>(url: string) => fetchApi<T>(url, { method: 'DELETE' }),

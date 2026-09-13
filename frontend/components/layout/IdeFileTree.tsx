@@ -5,23 +5,16 @@ import {
   Folder,
   FolderOpen,
   FileCode,
-  FileText,
-  Paintbrush,
-  Network,
-  Scale,
-  CheckSquare,
   GitBranch,
   ChevronDown,
   ChevronRight,
   Copy,
   Check,
-  Layers,
-  ExternalLink,
   RefreshCw,
   Trash2,
   AlertTriangle,
 } from 'lucide-react';
-import { useWorkspaceStore, WorkspaceTab } from '../../lib/store';
+import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
 
 interface FileNode {
@@ -30,80 +23,6 @@ interface FileNode {
   type: 'folder' | 'file';
   children?: FileNode[];
 }
-
-const DEFAULT_REPO_TREE: FileNode[] = [
-  {
-    name: 'backend',
-    path: 'backend',
-    type: 'folder',
-    children: [
-      {
-        name: 'src',
-        path: 'backend/src',
-        type: 'folder',
-        children: [
-          {
-            name: 'modules',
-            path: 'backend/src/modules',
-            type: 'folder',
-            children: [
-              {
-                name: 'requirements',
-                path: 'backend/src/modules/requirements',
-                type: 'folder',
-                children: [
-                  { name: 'requirements.service.ts', path: 'backend/src/modules/requirements/requirements.service.ts', type: 'file' },
-                  { name: 'requirements.controller.ts', path: 'backend/src/modules/requirements/requirements.controller.ts', type: 'file' },
-                ],
-              },
-              {
-                name: 'tasks',
-                path: 'backend/src/modules/tasks',
-                type: 'folder',
-                children: [
-                  { name: 'tasks.service.ts', path: 'backend/src/modules/tasks/tasks.service.ts', type: 'file' },
-                ],
-              },
-              {
-                name: 'decisions',
-                path: 'backend/src/modules/decisions',
-                type: 'folder',
-                children: [
-                  { name: 'decisions.service.ts', path: 'backend/src/modules/decisions/decisions.service.ts', type: 'file' },
-                ],
-              },
-            ],
-          },
-          { name: 'app.module.ts', path: 'backend/src/app.module.ts', type: 'file' },
-          { name: 'main.ts', path: 'backend/src/main.ts', type: 'file' },
-        ],
-      },
-      { name: 'prisma/schema.prisma', path: 'backend/prisma/schema.prisma', type: 'file' },
-    ],
-  },
-  {
-    name: 'frontend',
-    path: 'frontend',
-    type: 'folder',
-    children: [
-      {
-        name: 'components',
-        path: 'frontend/components',
-        type: 'folder',
-        children: [
-          { name: 'PrdView.tsx', path: 'frontend/components/views/PrdView.tsx', type: 'file' },
-          { name: 'ArchitectureView.tsx', path: 'frontend/components/views/ArchitectureView.tsx', type: 'file' },
-          { name: 'StageView.tsx', path: 'frontend/components/views/StageView.tsx', type: 'file' },
-          { name: 'TasksView.tsx', path: 'frontend/components/views/TasksView.tsx', type: 'file' },
-        ],
-      },
-      { name: 'globals.css', path: 'frontend/app/globals.css', type: 'file' },
-    ],
-  },
-  { name: 'prd.md', path: 'prd.md', type: 'file' },
-  { name: 'architecture-principles.md', path: 'architecture-principles.md', type: 'file' },
-  { name: 'tech-stack.md', path: 'tech-stack.md', type: 'file' },
-];
 
 function buildTreeFromGitItems(items: Array<{ path: string; type: 'blob' | 'tree' }>): FileNode[] {
   const root: { [key: string]: any } = {};
@@ -296,89 +215,6 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
     fetchTree(b);
   }
 
-  const pinnedArtifacts: Array<{
-    id: WorkspaceTab;
-    label: string;
-    icon: (cls: string) => React.ReactNode;
-    colorClasses: {
-      active: string;
-      inactive: string;
-      icon: string;
-      badge?: string;
-    };
-  }> = [
-    {
-      id: 'overview',
-      label: 'PRODUCT OVERVIEW',
-      icon: (cls) => <Layers className={cls} />,
-      colorClasses: {
-        active: 'bg-[#a7f3d0]/10 text-[#d1fae5] border-[#a7f3d0]/40 font-medium',
-        inactive: 'text-zinc-400 hover:text-[#d1fae5] hover:bg-[#a7f3d0]/5 hover:border-[#a7f3d0]/20 border-transparent',
-        icon: 'text-[#a7f3d0]',
-      },
-    },
-    {
-      id: 'prd',
-      label: 'PRODUCT REQUIREMENTS',
-      icon: (cls) => <FileText className={cls} />,
-      colorClasses: {
-        active: 'bg-[#bfdbfe]/10 text-[#dbeafe] border-[#bfdbfe]/40 font-medium',
-        inactive: 'text-zinc-400 hover:text-[#dbeafe] hover:bg-[#bfdbfe]/5 hover:border-[#bfdbfe]/20 border-transparent',
-        icon: 'text-[#bfdbfe]',
-      },
-    },
-    {
-      id: 'stage',
-      label: 'STAGE CANVAS',
-      icon: (cls) => <Paintbrush className={cls} />,
-      colorClasses: {
-        active: 'bg-[#fbcfe8]/10 text-[#fce7f3] border-[#fbcfe8]/40 font-medium',
-        inactive: 'text-zinc-400 hover:text-[#fce7f3] hover:bg-[#fbcfe8]/5 hover:border-[#fbcfe8]/20 border-transparent',
-        icon: 'text-[#fbcfe8]',
-      },
-    },
-    {
-      id: 'architecture',
-      label: 'ARCHITECTURE',
-      icon: (cls) => <Network className={cls} />,
-      colorClasses: {
-        active: 'bg-[#ddd6fe]/10 text-[#ede9fe] border-[#ddd6fe]/40 font-medium',
-        inactive: 'text-zinc-400 hover:text-[#ede9fe] hover:bg-[#ddd6fe]/5 hover:border-[#ddd6fe]/20 border-transparent',
-        icon: 'text-[#ddd6fe]',
-      },
-    },
-    {
-      id: 'decisions',
-      label: 'DECISION LOGS',
-      icon: (cls) => <Scale className={cls} />,
-      colorClasses: {
-        active: 'bg-[#fef08a]/10 text-[#fef9c3] border-[#fef08a]/40 font-medium',
-        inactive: 'text-zinc-400 hover:text-[#fef9c3] hover:bg-[#fef08a]/5 hover:border-[#fef08a]/20 border-transparent',
-        icon: 'text-[#fef08a]',
-      },
-    },
-    {
-      id: 'tasks',
-      label: 'TASKLIST',
-      icon: (cls) => <CheckSquare className={cls} />,
-      colorClasses: {
-        active: 'bg-[#fed7aa]/10 text-[#ffedd5] border-[#fed7aa]/40 font-medium',
-        inactive: 'text-zinc-400 hover:text-[#ffedd5] hover:bg-[#fed7aa]/5 hover:border-[#fed7aa]/20 border-transparent',
-        icon: 'text-[#fed7aa]',
-      },
-    },
-    {
-      id: 'traceability',
-      label: 'GIT & TRACEABILITY',
-      icon: (cls) => <GitBranch className={cls} />,
-      colorClasses: {
-        active: 'bg-[#99f6e4]/10 text-[#ccfbf1] border-[#99f6e4]/40 font-medium',
-        inactive: 'text-zinc-400 hover:text-[#ccfbf1] hover:bg-[#99f6e4]/5 hover:border-[#99f6e4]/20 border-transparent',
-        icon: 'text-[#99f6e4]',
-      },
-    },
-  ];
-
   function renderTree(nodes: FileNode[], depth = 0) {
     return nodes.map((node) => {
       const isFolder = node.type === 'folder';
@@ -461,30 +297,8 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
         )}
       </div>
 
-      {/* Pinned Artifacts & Repository File Explorer */}
-      <div className="flex-1 overflow-y-auto py-2.5 space-y-4">
-        {/* Pinned Software Planning Artifacts (no top text header) */}
-        <div className="space-y-1 px-2">
-          {pinnedArtifacts.map((art) => {
-            const isSelected = activeTab === art.id;
-            return (
-              <button
-                key={art.id}
-                onClick={() => setActiveTab(art.id)}
-                className={`w-full px-2.5 py-2 rounded-lg flex items-center justify-between text-sm transition-all duration-150 ease-out border ${
-                  isSelected ? art.colorClasses.active : art.colorClasses.inactive
-                }`}
-              >
-                <div className="flex items-center space-x-2.5 truncate">
-                  {art.icon(`w-4 h-4 shrink-0 ${isSelected ? art.colorClasses.icon : 'text-zinc-400'}`)}
-                  <span className="truncate">{art.label}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* IDE Files Explorer Tree */}
+      {/* Repository File Explorer (planning views live in the top navigation) */}
+      <div className="flex-1 overflow-y-auto py-2.5">
         <div className="border-t border-[#1a1a1a] pt-3">
           <div className="flex items-center justify-between px-3.5 pb-2">
             <div className="flex items-center space-x-1.5">
@@ -543,7 +357,26 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
           )}
 
           <div className="py-1">
-            {renderTree(connectedRepo && gitTree.length > 0 ? gitTree : DEFAULT_REPO_TREE)}
+            {connectedRepo && gitTree.length > 0 ? (
+              renderTree(gitTree)
+            ) : (
+              <div className="px-3 py-4 text-center space-y-2">
+                <GitBranch className="w-5 h-5 text-zinc-700 mx-auto" />
+                <p className="text-xs text-zinc-500">
+                  {connectedRepo
+                    ? 'No files loaded for this branch.'
+                    : 'No repository connected to this Band.'}
+                </p>
+                {!connectedRepo && (
+                  <button
+                    onClick={() => setActiveTab('traceability')}
+                    className="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300"
+                  >
+                    Connect a GitHub repository →
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

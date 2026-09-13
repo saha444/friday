@@ -44,6 +44,7 @@ model User {
   tasksAssigned               Task[]                @relation("TaskAssignee")
   notifications               Notification[]
   activities                  Activity[]
+  canvasVersionsCreated       CanvasVersion[]       @relation("CanvasVersionCreator")
   sentDirectMessages          DirectMessage[]       @relation("DMSender")
   receivedDirectMessages      DirectMessage[]       @relation("DMReceiver")
   chatMessages                ChatMessage[]
@@ -116,6 +117,12 @@ model Band {
   milestones        Milestone[]
   clientPublication ClientPublication?
   architectureBoards ArchitectureBoard[]
+
+  // Canvas (product planning workspace)
+  canvasPages    CanvasPage[]    @relation("CanvasPages")
+  canvasNodes    CanvasNode[]    @relation("CanvasNodes")
+  canvasEdges    CanvasEdge[]    @relation("CanvasEdges")
+  canvasVersions CanvasVersion[] @relation("CanvasVersions")
 
   @@map("bands")
 }
@@ -303,6 +310,145 @@ model StageBoard {
   @@unique([stageId, slug])
   @@index([stageId])
   @@map("stage_boards")
+}
+
+// ─── Canvas (product planning workspace) ─────────────────────────────────────
+
+// A named infinite-canvas space inside a Band (e.g. "Overview", "Dashboard").
+// Pages form an optional hierarchy via parentPageId for node-to-page navigation.
+model CanvasPage {
+  id           String   @id @default(cuid())
+  bandId       String   @map("band_id")
+  name         String
+  slug         String
+  description  String?
+  parentPageId String?  @map("parent_page_id")
+  order        Int      @default(0)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  band     Band         @relation("CanvasPages", fields: [bandId], references: [id], onDelete: Cascade)
+  parent   CanvasPage?  @relation("CanvasPageHierarchy", fields: [parentPageId], references: [id], onDelete: SetNull)
+  children CanvasPage[] @relation("CanvasPageHierarchy")
+  nodes    CanvasNode[]
+  edges    CanvasEdge[]
+  draft    CanvasDraft?
+
+  @@unique([bandId, slug])
+  @@index([bandId])
+  @@index([parentPageId])
+  @@map("canvas_pages")
+}
+
+// A canvas object (node). The normalized current (draft) state of the canvas.
+// ids are client-generated and stable so versions and diffs can track objects.
+model CanvasNode {
+  id        String   @id @default(cuid())
+  bandId    String   @map("band_id")
+  pageId    String   @map("page_id")
+  type      String // TEXT | CHECKLIST | PRD | GEMINI | IMAGE | PAGE_LINK | FLOW | ARCHITECTURE
+  title     String   @default("")
+  x         Float
+  y         Float
+  width     Float    @default(280)
+  height    Float    @default(160)
+  rotation  Float    @default(0)
+  zIndex    Int      @default(0)
+  data      Json     @default("{}")
+  sourceRef Json?    @map("source_ref") // e.g. { type: "prd", id: "..." } — where this node was derived from
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  band Band       @relation("CanvasNodes", fields: [bandId], references: [id], onDelete: Cascade)
+  page CanvasPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([pageId])
+  @@index([bandId])
+  @@map("canvas_nodes")
+}
+
+// A persistent connection between two canvas nodes.
+model CanvasEdge {
+  id        String   @id @default(cuid())
+  bandId    String   @map("band_id")
+  pageId    String   @map("page_id")
+  source    String
+  target    String
+  label     String?
+  relation  String? // depends_on | leads_to | implements | references | contains
+  data      Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  band Band       @relation("CanvasEdges", fields: [bandId], references: [id], onDelete: Cascade)
+  page CanvasPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([pageId])
+  @@index([bandId])
+  @@map("canvas_edges")
+}
+
+// Per-page draft envelope: viewport + revision for autosave reconciliation.
+// Node/edge content itself lives in CanvasNode/CanvasEdge (no duplication).
+model CanvasDraft {
+  id        String   @id @default(cuid())
+  bandId    String   @map("band_id")
+  pageId    String   @unique @map("page_id")
+  viewport  Json? // { x, y, zoom }
+  revision  Int      @default(0)
+  savedAt   DateTime @default(now()) @map("saved_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  page CanvasPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([bandId])
+  @@map("canvas_drafts")
+}
+
+// Immutable historical snapshot of the Band's planning state.
+// snapshot = { pages, nodes, edges, metadata } — reconstructable as an editable canvas.
+// Versions form a tree (parentVersionId) to allow branching; UI may emphasize linear history.
+model CanvasVersion {
+  id              String   @id @default(cuid())
+  bandId          String   @map("band_id")
+  versionNumber   Int      @map("version_number")
+  name            String
+  description     String?
+  createdBy       String   @map("created_by_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  parentVersionId String?  @map("parent_version_id")
+  snapshot        Json // { pages: [...], nodes: [...], edges: [...], metadata: {...} }
+  changeSummary   String?  @map("change_summary")
+  isCurrent       Boolean  @default(false) @map("is_current")
+  gitBranch       String?  @map("git_branch")
+  gitCommitSha    String?  @map("git_commit_sha")
+
+  band    Band              @relation("CanvasVersions", fields: [bandId], references: [id], onDelete: Cascade)
+  creator User              @relation("CanvasVersionCreator", fields: [createdBy], references: [id])
+  parentVersion CanvasVersion?  @relation("CanvasVersionTree", fields: [parentVersionId], references: [id], onDelete: SetNull)
+  childVersions CanvasVersion[] @relation("CanvasVersionTree")
+  changes VersionChange[]
+
+  @@unique([bandId, versionNumber])
+  @@index([bandId, createdAt(sort: Desc)])
+  @@index([parentVersionId])
+  @@map("canvas_versions")
+}
+
+// One row per meaningful change between a version and its parent (drives the diff UI).
+model VersionChange {
+  id          String   @id @default(cuid())
+  versionId   String   @map("version_id")
+  changeType  String   @map("change_type") // ADDED | REMOVED | MODIFIED | MOVED
+  targetType  String   @map("target_type") // NODE | EDGE | PAGE
+  targetId    String   @map("target_id")
+  targetLabel String   @map("target_label")
+  detail      Json? // e.g. { field: "title", from, to } or { fromX, fromY, toX, toY }
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  version CanvasVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@index([versionId])
+  @@map("version_changes")
 }
 
 // ─── Architecture ─────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 export type WorkspaceTab =
+  | 'canvas'
   | 'overview'
   | 'prd'
   | 'stage'
@@ -67,7 +68,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   activeBand: null,
   isHomeView: false,
   activeDmUser: null,
-  activeTab: 'overview',
+  activeTab: 'canvas',
   activeFilePath: null,
   isRightPanelOpen: true,
   isLeftExplorerOpen: true,

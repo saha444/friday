@@ -1,17 +1,6 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import {
-  Radio,
-  FileText,
-  Paintbrush,
-  Network,
-  Scale,
-  Code2,
-  CheckSquare,
-  GitBranch,
-  Layers,
-} from 'lucide-react';
 import ServerRail from '../../components/layout/ServerRail';
 import BandTopBar from '../../components/layout/BandTopBar';
 import IdeFileTree from '../../components/layout/IdeFileTree';
@@ -25,7 +14,8 @@ import CodeView from '../../components/views/CodeView';
 import TasksView from '../../components/views/TasksView';
 import DecisionsView from '../../components/views/DecisionsView';
 import TraceabilityView from '../../components/views/TraceabilityView';
-import { useWorkspaceStore, WorkspaceTab } from '../../lib/store';
+import CanvasView from '../../components/canvas/CanvasView';
+import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
 
 export default function WorkspacePage() {
@@ -45,6 +35,11 @@ export default function WorkspacePage() {
   } = useWorkspaceStore();
 
   const [loading, setLoading] = useState(true);
+
+  // Opening (or switching) a Band always lands on the Canvas workspace
+  useEffect(() => {
+    if (activeBand) setActiveTab('canvas');
+  }, [activeBand?.id]);
 
   // Column Resizing States for Band Workspace
   const [leftExplorerWidth, setLeftExplorerWidth] = useState(260);
@@ -155,21 +150,6 @@ export default function WorkspacePage() {
     );
   }
 
-  // IDE Tab items for inside a Band
-  const playgroundTabs: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }> = [
-    { id: 'overview', label: 'PRODUCT OVERVIEW', icon: <Layers className="w-4 h-4 text-zinc-300" /> },
-    { id: 'prd', label: 'PRODUCT REQUIREMENTS', icon: <FileText className="w-4 h-4 text-zinc-300" /> },
-    { id: 'stage', label: 'STAGE CANVAS', icon: <Paintbrush className="w-4 h-4 text-zinc-300" /> },
-    { id: 'architecture', label: 'ARCHITECTURE', icon: <Network className="w-4 h-4 text-zinc-300" /> },
-    { id: 'decisions', label: 'DECISION LOGS', icon: <Scale className="w-4 h-4 text-zinc-300" /> },
-    {
-      id: 'code',
-      label: activeFilePath ? activeFilePath.split('/').pop() || 'CODE EDITOR' : 'CODE EDITOR',
-      icon: <Code2 className="w-4 h-4 text-zinc-300" />,
-    },
-    { id: 'tasks', label: 'TASKLIST', icon: <CheckSquare className="w-4 h-4 text-zinc-300" /> },
-    { id: 'traceability', label: 'GIT & TRACEABILITY', icon: <GitBranch className="w-4 h-4 text-zinc-300" /> },
-  ];
 
   return (
     <div className="flex h-screen w-screen bg-[#000000] text-zinc-200 overflow-hidden select-none">
@@ -203,32 +183,13 @@ export default function WorkspacePage() {
 
             {/* Center Playground Area */}
             <main className="flex-1 flex flex-col min-w-0 overflow-hidden relative bg-[#000000]">
-              {/* IDE Multi-Tab Bar */}
-              <div className="h-10 border-b border-[#1a1a1a] bg-[#0a0a0a] flex items-center px-2.5 space-x-1.5 overflow-x-auto shrink-0 no-scrollbar">
-                {playgroundTabs.map((tab) => {
-                  const isActive = activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      onClick={() => setActiveTab(tab.id)}
-                      className={`h-8 px-3.5 rounded-t-md flex items-center space-x-2 text-sm transition-colors duration-150 ease-out border-t-2 shrink-0 ${
-                        isActive
-                          ? 'bg-[#181818] text-white font-medium border-zinc-200 shadow-sm'
-                          : 'text-zinc-400 hover:text-white hover:bg-[#121212] border-transparent'
-                      }`}
-                    >
-                      {tab.icon}
-                      <span className="truncate max-w-[150px]">{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
 
               {/* Active Playground Canvas/Viewport */}
               <div
                 key={activeTab}
                 className="flex-1 flex flex-col min-w-0 overflow-hidden relative bg-[#000000] animate-fade-in"
               >
+                {activeTab === 'canvas' && <CanvasView />}
                 {activeTab === 'overview' && <OverviewView />}
                 {activeTab === 'prd' && <PrdView />}
                 {activeTab === 'stage' && <StageView />}
@@ -240,8 +201,8 @@ export default function WorkspacePage() {
               </div>
             </main>
 
-            {/* Rightmost Crew Members Panel */}
-            {isRightPanelOpen && (
+            {/* Rightmost Crew Members Panel (Canvas has its own VC panel) */}
+            {isRightPanelOpen && activeTab !== 'canvas' && (
               <>
                 {/* Drag Handle between Playground and Crew Panel */}
                 <div

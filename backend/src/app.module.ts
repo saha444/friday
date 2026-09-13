@@ -15,6 +15,7 @@ import { BandMembershipModule } from './modules/band-membership/band-membership.
 import { PrdModule } from './modules/prd/prd.module';
 import { RequirementsModule } from './modules/requirements/requirements.module';
 import { StageModule } from './modules/stage/stage.module';
+import { CanvasModule } from './modules/canvas/canvas.module';
 import { ArchitectureModule } from './modules/architecture/architecture.module';
 import { CodeModule } from './modules/code/code.module';
 import { DiscussionsModule } from './modules/discussions/discussions.module';
@@ -99,6 +100,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     PrdModule,
     RequirementsModule,
     StageModule,
+    CanvasModule,
     ArchitectureModule,
     CodeModule,
     DiscussionsModule,

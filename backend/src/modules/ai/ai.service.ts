@@ -81,9 +81,9 @@ export class AiService {
   }
 
   /**
-   * Helper to call Gemini REST API with fallback models.
+   * Shared Gemini REST call. Returns raw text. Model fallback is built in.
    */
-  private async callGemini(prompt: string): Promise<any> {
+  private async callGeminiText(prompt: string): Promise<string> {
     if (!this.geminiApiKey) {
       throw new Error('Gemini API key not configured');
     }
@@ -98,10 +98,7 @@ export class AiService {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              temperature: 0.2,
-            },
+            generationConfig: { temperature: 0.3 },
           }),
         });
 
@@ -114,7 +111,7 @@ export class AiService {
         const json = (await res.json()) as any;
         const candidate = json.candidates?.[0]?.content?.parts?.[0]?.text;
         if (candidate) {
-          return JSON.parse(candidate);
+          return candidate.trim();
         }
       } catch (err: any) {
         this.logger.warn(`Gemini model ${model} attempt error: ${err.message}`);
@@ -122,6 +119,219 @@ export class AiService {
     }
 
     throw new Error('All Gemini API models failed to generate content');
+  }
+
+  /**
+   * Helper to call Gemini REST API with JSON output and fallback models.
+   */
+  private async callGemini(prompt: string): Promise<any> {
+    const text = await this.callGeminiText(prompt);
+    try {
+      return JSON.parse(text);
+    } catch {
+      // Gemini sometimes wraps JSON in markdown fences
+      const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+      if (fenced) return JSON.parse(fenced[1]);
+      throw new Error('Gemini returned non-JSON content');
+    }
+  }
+
+  /**
+   * Band-aware software question answering ("Ask Gemini" canvas tool).
+   * The question is answered with structured Band context (current PRD,
+   * architecture, page, selected node) rather than as a generic prompt.
+   * AI output is advisory — it never mutates project state.
+   */
+  async askSoftwareQuestion(
+    bandId: string,
+    _userId: string,
+    question: string,
+    context?: {
+      bandName?: string;
+      prdContent?: string;
+      architectureSummary?: string;
+      pageName?: string;
+      selectedNode?: { title?: string; type?: string; body?: string };
+    },
+  ) {
+    if (!this.geminiApiKey && !this.openai) {
+      throw new Error('AI is not configured for this Band (no GEMINI_API or OPENAI_API_KEY set)');
+    }
+
+    const band = await this.prisma.band.findUnique({
+      where: { id: bandId },
+      include: {
+        prd: { include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } } },
+        architecture: {
+          include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1, include: { nodes: true } } },
+        },
+      },
+    });
+    if (!band) throw new NotFoundException('Band not found');
+
+    const prdText =
+      context?.prdContent || band.prd?.versions?.[0]?.content || '(no PRD yet)';
+    const archText =
+      context?.architectureSummary ||
+      band.architecture?.versions?.[0]?.nodes
+        ?.map((n) => `${n.label} (${n.type}${n.technology ? ', ' + n.technology : ''})`)
+        .join(' → ') ||
+      '(no architecture yet)';
+
+    const prompt = `You are the senior software engineer embedded in Friday, a collaborative software planning workspace. Answer the user's question about the product below. Be concrete, practical and concise (under ~250 words). Prefer recommendations over essays. If a decision depends on missing information, say which one.
+
+BAND: ${context?.bandName || band.name}
+CURRENT PAGE: ${context?.pageName || 'Canvas'}
+CURRENT PRD:
+${prdText.substring(0, 6000)}
+
+CURRENT ARCHITECTURE:
+${archText.substring(0, 2000)}
+
+${
+  context?.selectedNode
+    ? `SELECTED CANVAS NODE (focus of the question):
+title: ${context.selectedNode.title || ''}
+type: ${context.selectedNode.type || ''}
+content: ${(context.selectedNode.body || '').substring(0, 2000)}`
+    : ''
+}
+
+QUESTION:
+${question}`;
+
+    try {
+      if (this.geminiApiKey) {
+        return { answer: await this.callGeminiText(prompt), provider: 'gemini' };
+      }
+    } catch (err: any) {
+      this.logger.warn(`Gemini askSoftwareQuestion error: ${err.message}`);
+    }
+
+    if (this.openai) {
+      try {
+        const response = await this.openai.chat.completions.create({
+          model: this.config.get<string>('OPENAI_MODEL', 'gpt-4o'),
+          messages: [
+            { role: 'system', content: 'You are a pragmatic senior software engineer advising a product team. Answer concisely.' },
+            { role: 'user', content: prompt },
+          ],
+        });
+        return { answer: response.choices[0]?.message?.content || '', provider: 'openai' };
+      } catch (err: any) {
+        this.logger.error(`OpenAI askSoftwareQuestion error: ${err.message}`);
+      }
+    }
+
+    throw new Error('AI providers are unavailable right now. Please try again later.');
+  }
+
+  /**
+   * Generates a STRUCTURED, point-based PRD (sections + bullets, not an essay)
+   * from a short product description. Output is advisory canvas content.
+   */
+  async generateStructuredPrd(
+    bandId: string,
+    _userId: string,
+    description: string,
+  ) {
+    const band = await this.prisma.band.findUnique({ where: { id: bandId } });
+    if (!band) throw new NotFoundException('Band not found');
+
+    const prompt = `You are a product manager inside Friday, a collaborative software planning workspace.
+Turn the short product description below into a STRUCTURED point-based PRD.
+
+STRICT RULES:
+- Point-based only: short section titles, each with 3-8 concise bullet points. No long paragraphs.
+- Do NOT invent technologies unless the description implies them.
+- Do NOT include "out of scope" padding; every bullet must carry planning value.
+
+Return valid JSON only, exactly this shape:
+{
+  "title": "Short PRD title (max 60 chars)",
+  "problem": "One sentence stating the core problem",
+  "sections": [
+    { "title": "Authentication", "items": ["GitHub OAuth", "Session persistence", "Logout"] }
+  ]
+}
+
+Suggested section order (adapt as appropriate): Product Problem, Target Users, Core Features, User Flows, Data & State, Non-Functional, Open Questions.
+
+BAND NAME: ${band.name}
+PRODUCT DESCRIPTION:
+"""
+${description}
+"""`;
+
+    if (this.geminiApiKey) {
+      try {
+        const raw = await this.callGemini(prompt);
+        return this.normalizeStructuredPrd(raw);
+      } catch (err: any) {
+        this.logger.warn(`Gemini generateStructuredPrd error: ${err.message}`);
+      }
+    }
+
+    if (this.openai) {
+      try {
+        const response = await this.openai.chat.completions.create({
+          model: this.config.get<string>('OPENAI_MODEL', 'gpt-4o'),
+          messages: [
+            { role: 'system', content: 'You are a product manager. Return valid JSON only.' },
+            { role: 'user', content: prompt },
+          ],
+          response_format: { type: 'json_object' },
+        });
+        return this.normalizeStructuredPrd(JSON.parse(response.choices[0]?.message?.content || '{}'));
+      } catch (err: any) {
+        this.logger.error(`OpenAI generateStructuredPrd error: ${err.message}`);
+      }
+    }
+
+    // Deterministic fallback so the canvas tool works even without AI keys.
+    return {
+      title: `${band.name} — PRD`,
+      problem: description.substring(0, 140) || 'Core problem statement to be refined by the crew.',
+      sections: [
+        {
+          title: 'Product Problem',
+          items: [description.substring(0, 200) || 'Describe the core problem this product solves.'],
+        },
+        {
+          title: 'Target Users',
+          items: ['Primary persona to be defined by the crew'],
+        },
+        {
+          title: 'Core Features',
+          items: [
+            'MVP feature 1 (refine this)',
+            'MVP feature 2 (refine this)',
+          ],
+        },
+        {
+          title: 'Open Questions',
+          items: [
+            'Configure GEMINI_API or OPENAI_API_KEY to generate the full structured PRD',
+          ],
+        },
+      ],
+    };
+  }
+
+  private normalizeStructuredPrd(raw: any) {
+    const sections = Array.isArray(raw?.sections)
+      ? raw.sections
+          .filter((s: any) => s && typeof s.title === 'string' && Array.isArray(s.items))
+          .map((s: any) => ({
+            title: String(s.title).substring(0, 80),
+            items: s.items.map((i: any) => String(i)).filter(Boolean).map((i: string) => i.substring(0, 300)),
+          }))
+      : [];
+    return {
+      title: String(raw?.title || 'Product Requirements Document').substring(0, 80),
+      problem: String(raw?.problem || '').substring(0, 300),
+      sections,
+    };
   }
 
   /**
