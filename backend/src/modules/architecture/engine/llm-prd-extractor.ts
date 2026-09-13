@@ -274,7 +274,7 @@ function buildExtractionPrompt(
     ? existingRequirements.map((r) => `- ${r.identifier}: ${r.title} — ${r.description}`).join('\n')
     : '(none registered yet — extract requirement statements from the PRD itself and assign identifiers FR-001, FR-002, ... in document order)';
 
-  return `You are the PRODUCT FACT EXTRACTOR inside Friday, a collaborative software planning workspace.
+  return `You are a precise product fact extractor.
 You are NOT an architect. Do NOT design or suggest any architecture, infrastructure, or technologies. Your ONLY job is to read the Product Requirements Document below and extract every product/system fact, COMPLETELY and WITHOUT OMISSIONS.
 
 EXTRACT EVERY INSTANCE OF (do not summarize or cap the lists):

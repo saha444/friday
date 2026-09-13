@@ -138,9 +138,9 @@ export class AiService {
 
   /**
    * Band-aware software question answering ("Ask Gemini" canvas tool).
-   * The question is answered with structured Band context (current PRD,
-   * architecture, page, selected node) rather than as a generic prompt.
-   * AI output is advisory — it never mutates project state.
+   * The model is grounded ONLY on the band's latest PRD version — no
+   * architecture, canvas state, or other band data is fed to it. AI output
+   * is advisory — it never mutates project state.
    */
   async askSoftwareQuestion(
     bandId: string,
@@ -162,40 +162,37 @@ export class AiService {
       where: { id: bandId },
       include: {
         prd: { include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } } },
-        architecture: {
-          include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1, include: { nodes: true } } },
-        },
       },
     });
     if (!band) throw new NotFoundException('Band not found');
 
-    const prdText =
-      context?.prdContent || band.prd?.versions?.[0]?.content || '(no PRD yet)';
-    const archText =
-      context?.architectureSummary ||
-      band.architecture?.versions?.[0]?.nodes
-        ?.map((n) => `${n.label} (${n.type}${n.technology ? ', ' + n.technology : ''})`)
-        .join(' → ') ||
-      '(no architecture yet)';
+    // Server-side grounding: the model only ever sees the band's LATEST PRD
+    // version. Client-supplied context (PRD text, architecture summaries,
+    // canvas state) is intentionally ignored so stale or foreign data can
+    // never become part of the answer.
+    const prdText = (band.prd?.versions?.[0]?.content || '').trim();
 
-    const prompt = `You are the senior software engineer embedded in Friday, a collaborative software planning workspace. Answer the user's question about the product below. Be concrete, practical and concise (under ~250 words). Prefer recommendations over essays. If a decision depends on missing information, say which one.
+    const questionFocus = context?.selectedNode
+      ? `THE QUESTION IS ABOUT THIS ITEM (identity only, for interpreting the question — it is NOT a source of product facts):
+name: ${context.selectedNode.title || ''}
+kind: ${context.selectedNode.type || ''}
 
-BAND: ${context?.bandName || band.name}
-CURRENT PAGE: ${context?.pageName || 'Canvas'}
-CURRENT PRD:
-${prdText.substring(0, 6000)}
+`
+      : '';
 
-CURRENT ARCHITECTURE:
-${archText.substring(0, 2000)}
+    const prompt = `You are a senior software engineer. You answer questions about a software product using ONLY the Product Requirements Document (PRD) provided below.
 
-${
-  context?.selectedNode
-    ? `SELECTED CANVAS NODE (focus of the question):
-title: ${context.selectedNode.title || ''}
-type: ${context.selectedNode.type || ''}
-content: ${(context.selectedNode.body || '').substring(0, 2000)}`
-    : ''
-}
+STRICT GROUNDING RULES:
+- The PRD below is the ONLY source of product information. Do not use any other knowledge, assumption, or outside source.
+- Do NOT invent, assume, or imply any feature, requirement, decision, technology, or behavior that is not explicitly stated in the PRD.
+- If the PRD does not contain the information needed to answer, reply: "The provided PRD does not specify this." and briefly note what is missing. Do not guess or fill the gap.
+- Do not describe, reference, or infer any internal system, platform, tool, or workflow. Discuss only the product as described in the PRD.
+- Be concrete and concise (under ~250 words). Prefer direct answers and recommendations grounded in the PRD.
+
+PRODUCT NAME: ${band.name}
+${questionFocus}
+PRODUCT REQUIREMENTS DOCUMENT (latest version):
+${prdText ? prdText.substring(0, 12000) : '(No PRD is available yet. Reply with: "The provided PRD does not specify this.")'}
 
 QUESTION:
 ${question}`;
@@ -238,7 +235,7 @@ ${question}`;
     const band = await this.prisma.band.findUnique({ where: { id: bandId } });
     if (!band) throw new NotFoundException('Band not found');
 
-    const prompt = `You are a product manager inside Friday, a collaborative software planning workspace.
+    const prompt = `You are a product manager.
 Turn the short product description below into a STRUCTURED point-based PRD.
 
 STRICT RULES:
@@ -257,7 +254,7 @@ Return valid JSON only, exactly this shape:
 
 Suggested section order (adapt as appropriate): Product Problem, Target Users, Core Features, User Flows, Data & State, Non-Functional, Open Questions.
 
-BAND NAME: ${band.name}
+PRODUCT NAME: ${band.name}
 PRODUCT DESCRIPTION:
 """
 ${description}
@@ -351,7 +348,7 @@ ${description}
     let generated: ProjectSketchResult;
 
     try {
-      const systemPrompt = `You are the AI planning engine inside Friday, a collaborative software planning workspace.
+      const systemPrompt = `You are a senior software architect and product engineer.
 Your responsibility is to transform a user's raw project idea into a practical, understandable, implementation-oriented software plan.
 You are NOT being evaluated on how many technologies you can name. You are being evaluated on whether the plan makes sense.
 
@@ -475,7 +472,7 @@ The user's sketch is:
 ${sketch}
 """
 
-Synthesize this strictly following the Friday AI Planning Engine principles. Return valid JSON only.`;
+Synthesize this strictly following the planning principles above. Return valid JSON only.`;
 
       const aiResponse = await this.callGemini(systemPrompt);
       generated = this.normalizeSketchResult(aiResponse, band.name, sketch);

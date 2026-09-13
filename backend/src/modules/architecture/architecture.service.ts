@@ -146,8 +146,11 @@ export class ArchitectureService {
   }
 
   /**
-   * Core Engine: Synthesize architecture directly from PRD using Friday's Reasoning Engine.
-   * Deterministic, traceable, and rejects unjustified hallucinations.
+   * Core Engine: Synthesize architecture from the band's LATEST PRD version.
+   * The PRD text is the ONLY product context — no requirements table, prior
+   * architecture, or other band data is fed to the AI or the derivation
+   * engine, so the output stays grounded in the PRD. Deterministic,
+   * traceable, and rejects unjustified hallucinations.
    */
   async generateArchitectureFromPrd(bandId: string, userId: string, customPrdContent?: string) {
     await this.verifyMembership(bandId, userId);
@@ -155,7 +158,6 @@ export class ArchitectureService {
     const band = await this.prisma.band.findUniqueOrThrow({
       where: { id: bandId },
       include: {
-        requirements: { orderBy: { order: 'asc' } },
         prd: {
           include: {
             versions: {
@@ -172,32 +174,28 @@ export class ArchitectureService {
       band.prd?.versions?.[0]?.content ||
       `# ${band.name}\n\nSimple web application workflow with client interface and persistent store.`;
 
-    const requirements = band.requirements.map((r) => ({
-      identifier: r.identifier,
-      title: r.title,
-      description: r.description,
-    }));
-
-    // STEP 1-9: Interpret the band's PRD into product facts.
+    // STEP 1-9: Interpret the PRD into product facts. The PRD text is the
+    // only input — requirement facts are extracted from the PRD itself. The
+    // separately-stored band requirements table is intentionally NOT used,
+    // so it can never drift from the latest PRD version and mislead the model.
     // Baseline: deterministic interpreter (always runs — the safety net).
-    const baseFacts = PrdInterpreter.interpret(prdText, requirements);
+    const baseFacts = PrdInterpreter.interpret(prdText);
 
-    // Enrichment: LLM semantic read of the FULL PRD (Gemini = product
-    // understanding). It extracts every page/feature/flow/entity and maps
-    // features → requirements; it does NOT design the architecture.
-    // Friday's Reasoning Engine below makes every architectural decision,
-    // and the deterministic baseline is merged in so nothing is lost when
-    // no provider is configured or the call fails.
+    // Enrichment: LLM semantic read of the PRD (product understanding only).
+    // It extracts every page/feature/flow/entity from the PRD text alone and
+    // does NOT design the architecture. The Reasoning Engine below makes
+    // every architectural decision, and the deterministic baseline is merged
+    // in so nothing is lost when no provider is configured or the call fails.
     let facts = baseFacts;
     let interpretationSource: 'deterministic' | 'llm+deterministic' = 'deterministic';
     try {
-      const llmFacts = await LlmPrdExtractor.extract(prdText, requirements, {
+      const llmFacts = await LlmPrdExtractor.extract(prdText, [], {
         geminiApiKey: this.config.get<string>('GEMINI_API') || this.config.get<string>('GEMINI_API_KEY'),
         openaiApiKey: this.config.get<string>('OPENAI_API_KEY'),
         openaiModel: this.config.get<string>('OPENAI_MODEL'),
       });
       if (llmFacts) {
-        facts = mergeFacts(baseFacts, llmFacts, requirements);
+        facts = mergeFacts(baseFacts, llmFacts);
         interpretationSource = 'llm+deterministic';
         this.logger.log(
           `LLM PRD extraction: ${facts.features.length} features, ${facts.pages.length} pages, ${facts.flows.length} flows, ${facts.dataEntities.length} entities`,
@@ -207,15 +205,17 @@ export class ArchitectureService {
       this.logger.warn(`LLM PRD extraction failed; using deterministic interpreter only: ${err.message}`);
     }
 
-    // STEP 10-15: Friday Architectural Reasoning Engine derives the holistic,
-    // minimal-yet-complete architecture (pages, modules, entities, boundaries).
+    // STEP 10-15: Reasoning Engine derives the holistic, minimal-yet-complete
+    // architecture (pages, modules, entities, boundaries) from the facts.
     const derived = ReasoningEngine.derive(facts, band.name);
 
-    // STEP 16: Validate graph, including comprehensiveness against the facts
+    // STEP 16: Validate graph, including comprehensiveness against the facts.
+    // Coverage is measured against the requirement facts extracted from the
+    // PRD itself (the only requirement source in this pipeline).
     const validation = ValidationEngine.validate(
       derived.nodes,
       derived.edges,
-      requirements.map((r) => r.identifier),
+      facts.requirements.map((r) => r.identifier),
       facts,
     );
 
