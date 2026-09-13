@@ -236,13 +236,17 @@ function CanvasViewInner() {
     dirtyRef.current = dirty;
   }, [nodes, edges, activePageId, dirty]);
 
+  const isCanvasForCurrentBand = Boolean(
+    canvas && (canvas.pages.length === 0 || canvas.pages[0]?.bandId === bandId),
+  );
+
   const activePage = useMemo(
-    () => canvas?.pages.find((p) => p.id === activePageId) ?? null,
-    [canvas, activePageId],
+    () => (isCanvasForCurrentBand ? canvas?.pages.find((p) => p.id === activePageId) ?? null : null),
+    [canvas, activePageId, isCanvasForCurrentBand],
   );
 
   const pageTrail = useMemo(() => {
-    if (!canvas) return [];
+    if (!canvas || !isCanvasForCurrentBand) return [];
     const trail: Array<{ id: string; name: string }> = [];
     let cur = activePage;
     while (cur && trail.length < 8) {
@@ -250,7 +254,7 @@ function CanvasViewInner() {
       cur = canvas.pages.find((p) => p.id === cur?.parentPageId) ?? null;
     }
     return trail;
-  }, [canvas, activePage]);
+  }, [canvas, activePage, isCanvasForCurrentBand]);
 
   // ── Load canvas on band change ────────────────────────────────────────────
   useEffect(() => {
@@ -258,13 +262,24 @@ function CanvasViewInner() {
     loadCanvas(bandId);
   }, [bandId]);
 
+  const lastSyncedPageIdRef = useRef<string | null>(null);
+
   // ── Sync store rows → React Flow state (on page change or remote reload) ──
   useEffect(() => {
-    if (!canvas || !activePageId) return;
-    // Skip while local unsaved edits are pending — my working state wins until
-    // it's saved. Remote updates arriving mid-edit are merged explicitly in
-    // applyRemotePageState, so nothing is clobbered here.
-    if (dirtyRef.current) return;
+    if (!canvas || !activePageId || !isCanvasForCurrentBand) {
+      if (!isCanvasForCurrentBand && (nodesRef.current.length > 0 || edgesRef.current.length > 0)) {
+        setNodes([]);
+        setEdges([]);
+        dirtyRef.current = false;
+        dirtyIdsRef.current.clear();
+      }
+      return;
+    }
+    const pageChanged = lastSyncedPageIdRef.current !== activePageId;
+    // Skip while local unsaved edits are pending on the SAME page — my working state wins until
+    // it's saved. When switching pages, always load the new page's rows.
+    if (!pageChanged && dirtyRef.current) return;
+
     const pageNodes = canvas.nodes.filter((n) => n.pageId === activePageId).map(rowToNode);
     const pageEdges = canvas.edges
       .filter((e) => e.pageId === activePageId)
@@ -272,8 +287,10 @@ function CanvasViewInner() {
     setNodes(pageNodes);
     setEdges(pageEdges);
     dirtyRef.current = false;
+    dirtyIdsRef.current.clear();
+    lastSyncedPageIdRef.current = activePageId;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canvas, activePageId, dataVersion]);
+  }, [canvas, activePageId, dataVersion, isCanvasForCurrentBand]);
 
   // Fit view when switching pages
   useEffect(() => {
@@ -292,9 +309,7 @@ function CanvasViewInner() {
     if (!pid || !bid) return;
     // Snapshot the payload at SCHEDULE time, not fire time: if the user
     // switches page/band before the debounce fires, the pending save must
-    // still target the page/band where the edit was made. Reading the refs
-    // inside the timer would write one page's nodes under another page's id
-    // (global node-id PK collision → save 500s).
+    // still target the page/band where the edit was made.
     const payload: PageSyncPayload = {
       nodes: nodesRef.current.map((n) => nodeToRow(n, pid, bid)),
       edges: edgesRef.current.map((e) => edgeToRow(e, pid, bid)),
@@ -305,7 +320,7 @@ function CanvasViewInner() {
       if (saved) dirtyIdsRef.current.clear();
     }, 1200);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bandId]);
+  }, [bandId, markDirty]);
 
   const flushSave = useCallback(async () => {
     if (saveTimerRef.current) {
@@ -538,7 +553,13 @@ function CanvasViewInner() {
   useEffect(() => {
     return () => {
       hideCursor();
-      flushSave();
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (dirtyRef.current) {
+        flushSave();
+      }
     };
   }, [hideCursor, flushSave]);
 

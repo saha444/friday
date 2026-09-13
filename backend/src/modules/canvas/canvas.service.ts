@@ -256,14 +256,14 @@ export class CanvasService {
     const [nodeConflicts, edgeConflicts] = await Promise.all([
       nodeIds.length
         ? this.prisma.canvasNode.findMany({
-            where: { bandId, id: { in: nodeIds }, pageId: { not: pageId } },
+            where: { id: { in: nodeIds }, pageId: { not: pageId } },
             select: { id: true },
             take: 1,
           })
         : Promise.resolve([]),
       edgeIds.length
         ? this.prisma.canvasEdge.findMany({
-            where: { bandId, id: { in: edgeIds }, pageId: { not: pageId } },
+            where: { id: { in: edgeIds }, pageId: { not: pageId } },
             select: { id: true },
             take: 1,
           })

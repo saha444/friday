@@ -81,8 +81,9 @@ export class GithubController {
     @Param('bandId') bandId: string,
     @Query('path') path: string = '',
     @Query('ref') ref?: string,
+    @CurrentUser() user?: User,
   ) {
-    return this.githubService.getRepositoryContents(bandId, path, ref);
+    return this.githubService.getRepositoryContents(bandId, path, ref, user?.githubToken);
   }
 
   /**
@@ -93,8 +94,9 @@ export class GithubController {
     @Param('bandId') bandId: string,
     @Query('path') filePath: string,
     @Query('ref') ref?: string,
+    @CurrentUser() user?: User,
   ) {
-    const content = await this.githubService.getFileContent(bandId, filePath, ref);
+    const content = await this.githubService.getFileContent(bandId, filePath, ref, user?.githubToken);
     return { content, path: filePath };
   }
 
@@ -102,8 +104,11 @@ export class GithubController {
    * Get branches.
    */
   @Get('bands/:bandId/branches')
-  getBranches(@Param('bandId') bandId: string) {
-    return this.githubService.getBranches(bandId);
+  getBranches(
+    @Param('bandId') bandId: string,
+    @CurrentUser() user?: User,
+  ) {
+    return this.githubService.getBranches(bandId, user?.githubToken);
   }
 
   /**
@@ -114,8 +119,9 @@ export class GithubController {
     @Param('bandId') bandId: string,
     @Query('branch') branch?: string,
     @Query('limit') limit: number = 30,
+    @CurrentUser() user?: User,
   ) {
-    return this.githubService.getCommits(bandId, branch, limit);
+    return this.githubService.getCommits(bandId, branch, limit, user?.githubToken);
   }
 
   /**
@@ -125,8 +131,9 @@ export class GithubController {
   getTree(
     @Param('bandId') bandId: string,
     @Query('ref') ref?: string,
+    @CurrentUser() user?: User,
   ) {
-    return this.githubService.getRepositoryTree(bandId, ref);
+    return this.githubService.getRepositoryTree(bandId, ref, user?.githubToken);
   }
 
   /**
@@ -136,8 +143,9 @@ export class GithubController {
   getCommitDetail(
     @Param('bandId') bandId: string,
     @Param('sha') sha: string,
+    @CurrentUser() user?: User,
   ) {
-    return this.githubService.getCommitDetail(bandId, sha);
+    return this.githubService.getCommitDetail(bandId, sha, user?.githubToken);
   }
 
   /**
@@ -147,8 +155,9 @@ export class GithubController {
   getPullRequests(
     @Param('bandId') bandId: string,
     @Query('state') state: 'open' | 'closed' | 'all' = 'open',
+    @CurrentUser() user?: User,
   ) {
-    return this.githubService.getPullRequests(bandId, state);
+    return this.githubService.getPullRequests(bandId, state, user?.githubToken);
   }
 
   /**
@@ -158,8 +167,9 @@ export class GithubController {
   getPullRequestDetail(
     @Param('bandId') bandId: string,
     @Param('prNumber') prNumber: string,
+    @CurrentUser() user?: User,
   ) {
-    return this.githubService.getPullRequestDetail(bandId, parseInt(prNumber, 10));
+    return this.githubService.getPullRequestDetail(bandId, parseInt(prNumber, 10), user?.githubToken);
   }
 
   /**

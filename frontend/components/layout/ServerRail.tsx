@@ -135,8 +135,8 @@ export default function ServerRail() {
             title="Home"
             className={`w-12 h-12 flex items-center justify-center transition-all duration-200 ${
               isHomeView
-                ? 'rounded-2xl bg-[#262626] text-white ring-1 ring-[#3b3b3b]'
-                : 'rounded-[24px] bg-[#0f0f0f] text-neutral-300 hover:rounded-2xl hover:bg-[#1a1a1a] hover:text-white'
+                ? 'rounded-2xl bg-[#262626] text-white border border-[#4a4a4a]'
+                : 'rounded-[24px] bg-[#0f0f0f] text-neutral-300 hover:rounded-2xl hover:bg-[#1a1a1a] hover:text-white border border-transparent'
             }`}
           >
             <div className="flex items-center space-x-0.5">
@@ -155,7 +155,7 @@ export default function ServerRail() {
         <div className="w-8 h-[2px] bg-[#1f1f1f] rounded my-2 shrink-0" />
 
         {/* Bands List */}
-        <div className="flex-1 w-full flex flex-col items-center space-y-2 overflow-y-auto no-scrollbar">
+        <div className="flex-1 w-full flex flex-col items-center space-y-2 overflow-y-auto overflow-x-hidden no-scrollbar">
           {bands.map((b) => {
             const isActive = !isHomeView && activeBand?.id === b.id;
             const isHovered = hoveredId === b.id;
@@ -183,8 +183,8 @@ export default function ServerRail() {
                   onClick={() => setActiveBand(b)}
                   className={`w-12 h-12 flex items-center justify-center font-bold text-sm transition-all duration-200 ${
                     isActive
-                      ? 'rounded-2xl bg-[#222222] text-white ring-1 ring-purple-500/40 shadow-sm'
-                      : 'rounded-[24px] bg-[#0f0f0f] text-neutral-300 hover:rounded-2xl hover:bg-[#1a1a1a] hover:text-white'
+                      ? 'rounded-2xl bg-[#222222] text-white border border-purple-400 shadow-sm'
+                      : 'rounded-[24px] bg-[#0f0f0f] text-neutral-300 hover:rounded-2xl hover:bg-[#1a1a1a] hover:text-white border border-transparent'
                   }`}
                 >
                   {initials}
@@ -196,18 +196,16 @@ export default function ServerRail() {
                     <p className="font-bold text-white">{b.name}</p>
                     <p className="text-xs text-neutral-400 font-mono font-normal">Join Code: {b.joinCode}</p>
                   </div>
-                  {b.slug !== 'friday-core' && b.name.toLowerCase() !== 'friday core' && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setBandToDelete(b);
-                      }}
-                      className="p-1 rounded-md text-zinc-500 hover:text-rose-400 hover:bg-rose-950/40 transition-colors"
-                      title="Delete this Band"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setBandToDelete(b);
+                    }}
+                    className="p-1 rounded-md text-zinc-500 hover:text-rose-400 hover:bg-rose-950/40 transition-colors"
+                    title="Delete this Band"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             );

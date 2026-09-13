@@ -21,6 +21,7 @@ export interface PageSyncPayload {
 }
 
 interface CanvasState {
+  currentBandId: string | null;
   canvas: CanvasStatePayload | null;
   activePageId: string | null;
   loading: boolean;
@@ -41,6 +42,7 @@ interface CanvasState {
   dataVersion: number;
 
   loadCanvas: (bandId: string) => Promise<void>;
+  resetCanvas: () => void;
   applyCanvas: (payload: CanvasStatePayload) => void;
   selectPage: (pageId: string) => void;
   setActivePageIfLoaded: (pageId: string) => void;
@@ -67,6 +69,7 @@ interface CanvasState {
 }
 
 export const useCanvasStore = create<CanvasState>((set, get) => ({
+  currentBandId: null,
   canvas: null,
   activePageId: null,
   loading: false,
@@ -83,19 +86,62 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   versionsLoading: false,
   dataVersion: 0,
 
+  resetCanvas: () =>
+    set({
+      currentBandId: null,
+      canvas: null,
+      activePageId: null,
+      loading: false,
+      loadError: null,
+      dirty: false,
+      saveError: false,
+      lastSavedAt: null,
+      versions: [],
+      presence: [],
+      nodeLocks: [],
+    }),
+
   loadCanvas: async (bandId) => {
-    set({ loading: true, loadError: null });
+    const isDifferentBand = get().currentBandId !== bandId;
+    if (isDifferentBand) {
+      set({
+        currentBandId: bandId,
+        canvas: null,
+        activePageId: null,
+        loading: true,
+        loadError: null,
+        dirty: false,
+        saveError: false,
+        versions: [],
+        presence: [],
+        nodeLocks: [],
+      });
+    } else {
+      set({ loading: true, loadError: null, saveError: false, dirty: false });
+    }
+
     try {
       const payload = await api.get<CanvasStatePayload>(`/bands/${bandId}/canvas`);
+      if (get().currentBandId !== bandId) return;
+
       const state = get();
-      // Keep the active page if it still exists, otherwise the first page.
+      // Keep active page if it exists in this band's pages, otherwise default to first page
       const active =
         state.activePageId && payload.pages.some((p) => p.id === state.activePageId)
           ? state.activePageId
           : payload.pages[0]?.id ?? null;
-      set((s) => ({ canvas: payload, activePageId: active, loading: false, dataVersion: s.dataVersion + 1 }));
+      set((s) => ({
+        canvas: payload,
+        activePageId: active,
+        loading: false,
+        dirty: false,
+        saveError: false,
+        dataVersion: s.dataVersion + 1,
+      }));
     } catch (err: any) {
-      set({ loading: false, loadError: err?.message || 'Failed to load canvas' });
+      if (get().currentBandId === bandId) {
+        set({ loading: false, loadError: err?.message || 'Failed to load canvas' });
+      }
     }
   },
 

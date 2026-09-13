@@ -77,6 +77,17 @@ body {
   background: #c4b5fd;
 }
 
+/* Hide scrollbar utility */
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+.no-scrollbar {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}
+
 /* Glassmorphism helpers */
 .glass-panel {
   background: rgba(10, 8, 20, 0.75);

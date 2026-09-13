@@ -172,14 +172,14 @@ export default function WorkspacePage() {
         /* BAND PAGE: IDE EXPLORER + PLAYGROUND + CREW PANEL */
         <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
           {/* Top IDE Bar */}
-          <BandTopBar />
+          <BandTopBar key={activeBand?.id} />
 
           {/* Band Workspace Body */}
           <div className="flex-1 flex overflow-hidden">
             {/* Left IDE File Tree & Pinned Artifacts */}
             {isLeftExplorerOpen && (
               <>
-                <IdeFileTree width={leftExplorerWidth} />
+                <IdeFileTree key={activeBand?.id} width={leftExplorerWidth} />
                 {/* Drag Handle between Left Explorer and Playground */}
                 <div
                   onMouseDown={startLeftResize}
@@ -194,13 +194,13 @@ export default function WorkspacePage() {
 
               {/* Active Playground Canvas/Viewport */}
               <div
-                key={activeTab}
+                key={`${activeTab}-${activeBand?.id}`}
                 className="flex-1 flex flex-col min-w-0 overflow-hidden relative bg-[#000000] animate-fade-in"
               >
-                {activeTab === 'canvas' && <CanvasView />}
-                {activeTab === 'overview' && <OverviewView />}
-                {activeTab === 'prd' && <PrdView />}
-                {activeTab === 'code' && <CodeView />}
+                {activeTab === 'canvas' && activeBand && <CanvasView key={activeBand.id} />}
+                {activeTab === 'overview' && <OverviewView key={activeBand?.id} />}
+                {activeTab === 'prd' && <PrdView key={activeBand?.id} />}
+                {activeTab === 'code' && <CodeView key={activeBand?.id} />}
               </div>
             </main>
 
@@ -213,7 +213,7 @@ export default function WorkspacePage() {
                   className="w-1 bg-[#1a1a1a] hover:bg-zinc-500 cursor-col-resize active:bg-white transition-colors shrink-0 z-10"
                   title="Drag to resize crew panel"
                 />
-                <CrewPanel width={rightPanelWidth} />
+                <CrewPanel key={activeBand?.id} width={rightPanelWidth} />
               </>
             )}
           </div>

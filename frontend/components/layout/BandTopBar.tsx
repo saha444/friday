@@ -55,11 +55,13 @@ export default function BandTopBar() {
 
   // Ensure canvas pages are loaded for the top navigation
   useEffect(() => {
-    if (activeBand && activeTab === 'canvas' && !canvas) {
-      loadCanvas(activeBand.id);
+    if (activeBand && activeTab === 'canvas') {
+      const needsLoad = !canvas || (canvas.pages.length > 0 && canvas.pages[0]?.bandId !== activeBand.id);
+      if (needsLoad) {
+        loadCanvas(activeBand.id);
+      }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeBand?.id, activeTab, canvas]);
+  }, [activeBand?.id, activeTab, canvas, loadCanvas]);
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -72,7 +74,10 @@ export default function BandTopBar() {
   }, []);
 
   const inCanvas = activeTab === 'canvas';
-  const pages = canvas?.pages || [];
+  const isCanvasForActiveBand = Boolean(
+    canvas && (canvas.pages.length === 0 || canvas.pages[0]?.bandId === activeBand?.id),
+  );
+  const pages = isCanvasForActiveBand ? canvas?.pages || [] : [];
 
   async function handleCreatePage(e: React.FormEvent) {
     e.preventDefault();
@@ -96,9 +101,9 @@ export default function BandTopBar() {
   }
 
   return (
-    <header className="h-11 border-b border-[#1a1a1a] bg-[#000000] px-3.5 flex items-center justify-between select-none z-20 shrink-0">
+    <header className="h-11 border-b border-[#1a1a1a] bg-[#000000] px-3.5 flex items-center justify-between select-none z-20 shrink-0 relative">
       {/* Left: explorer toggle + band identity */}
-      <div className="flex items-center space-x-2.5 min-w-0">
+      <div className="flex items-center space-x-2.5 min-w-0 max-w-[280px]">
         <button
           onClick={toggleLeftExplorer}
           title={isLeftExplorerOpen ? 'Hide File Explorer' : 'Show File Explorer'}
@@ -111,20 +116,20 @@ export default function BandTopBar() {
           <div className="w-6 h-6 rounded-md bg-violet-500/15 border border-violet-500/30 flex items-center justify-center shrink-0">
             <PenTool className="w-3.5 h-3.5 text-[#C4B5FD]" />
           </div>
-          <span className="text-sm font-semibold text-white truncate">
+          <span className="text-sm font-semibold text-white truncate max-w-[150px]">
             {activeBand?.name || 'Workspace'}
           </span>
-          {dirty && (
-            <span
-              className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
-              title="Unsaved canvas changes"
-            />
-          )}
+          <span
+            className={`w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0 transition-opacity duration-150 ${
+              dirty ? 'opacity-100' : 'opacity-0 pointer-events-none'
+            }`}
+            title={dirty ? 'Unsaved canvas changes' : ''}
+          />
         </div>
       </div>
 
       {/* Center: canvas page tabs (pinned pages) or current view badge */}
-      <div className="flex items-center space-x-2 min-w-0">
+      <div className="absolute left-1/2 -translate-x-1/2 flex items-center space-x-2 min-w-0 pointer-events-auto">
         {inCanvas ? (
           <div className="flex items-center space-x-1 overflow-x-auto max-w-[52vw] no-scrollbar">
             {pages.map((p) => {

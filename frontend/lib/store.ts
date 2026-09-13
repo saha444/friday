@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useCanvasStore } from './canvas-store';
 
 export type WorkspaceTab = 'canvas' | 'overview' | 'prd' | 'code';
 
@@ -66,9 +67,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   setUser: (user) => set({ user }),
   setBands: (bands) => set({ bands }),
   setActiveBand: (activeBand) =>
-    set({
-      activeBand,
-      isHomeView: false,
+    set((state) => {
+      if (state.activeBand?.id !== activeBand?.id) {
+        useCanvasStore.getState().resetCanvas();
+      }
+      return {
+        activeBand,
+        isHomeView: false,
+      };
     }),
   setIsHomeView: (isHomeView) =>
     set({

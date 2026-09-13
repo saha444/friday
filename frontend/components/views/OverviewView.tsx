@@ -43,7 +43,20 @@ export default function OverviewView() {
   const [connectError, setConnectError] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
-    if (!bandId) return;
+    if (!bandId) {
+      setRepo(null);
+      setCommits([]);
+      setBranches([]);
+      setPulls([]);
+      setPrdVersions([]);
+      return;
+    }
+    setRepo(null);
+    setCommits([]);
+    setBranches([]);
+    setPulls([]);
+    setGitLoading(true);
+
     const [repoRes, prdRes] = await Promise.all([
       api.get<RepoInfo>(`/github/bands/${bandId}/repository`).catch(() => null),
       api.get<any[]>(`/bands/${bandId}/prd/versions`).catch(() => null),
@@ -57,7 +70,6 @@ export default function OverviewView() {
       setPrdError('No PRD versions yet — save a version from Product Requirements.');
     }
     if (repoRes) {
-      setGitLoading(true);
       const [c, b, p] = await Promise.all([
         api.get(`/github/bands/${bandId}/commits?limit=12`).catch(() => []),
         api.get(`/github/bands/${bandId}/branches`).catch(() => []),
@@ -66,12 +78,8 @@ export default function OverviewView() {
       setCommits(c || []);
       setBranches(b || []);
       setPulls(p || []);
-      setGitLoading(false);
-    } else {
-      setCommits([]);
-      setBranches([]);
-      setPulls([]);
     }
+    setGitLoading(false);
   }, [bandId]);
 
   useEffect(() => {

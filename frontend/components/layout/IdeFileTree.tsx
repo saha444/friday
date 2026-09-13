@@ -92,11 +92,8 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const isProtectedBand =
-    activeBand?.slug === 'friday-core' || activeBand?.name?.toLowerCase() === 'friday core';
-
   async function handleDeleteBand() {
-    if (!activeBand || isProtectedBand) return;
+    if (!activeBand) return;
     setIsDeleting(true);
     setDeleteError(null);
     try {
@@ -152,9 +149,18 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
   const [isLoadingTree, setIsLoadingTree] = useState(false);
 
   React.useEffect(() => {
-    if (!activeBand) return;
+    if (!activeBand) {
+      setConnectedRepo(null);
+      setBranches([]);
+      setGitTree([]);
+      return;
+    }
+    setConnectedRepo(null);
+    setBranches([]);
+    setGitTree([]);
+    setIsLoadingTree(true);
     loadRepoData();
-  }, [activeBand]);
+  }, [activeBand?.id]);
 
   async function fetchTree(branchName?: string) {
     if (!activeBand) return;
@@ -193,6 +199,7 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
 
   async function loadRepoData() {
     if (!activeBand) return;
+    setIsLoadingTree(true);
     try {
       const repo = await api.get(`/github/bands/${activeBand.id}/repository`).catch(() => null);
       setConnectedRepo(repo);
@@ -204,9 +211,11 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
         await fetchTree(defBranch);
       } else {
         setGitTree([]);
+        setIsLoadingTree(false);
       }
     } catch {
       setGitTree([]);
+      setIsLoadingTree(false);
     }
   }
 
@@ -285,8 +294,8 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
           </div>
         </div>
 
-        {/* Delete Band button (for custom bands only, Friday Core protected) */}
-        {!isProtectedBand && activeBand && (
+        {/* Delete Band button */}
+        {activeBand && (
           <button
             onClick={() => setIsDeleteModalOpen(true)}
             className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-950/20 transition-all ml-1 shrink-0"
@@ -357,7 +366,12 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
           )}
 
           <div className="py-1">
-            {connectedRepo && gitTree.length > 0 ? (
+            {isLoadingTree ? (
+              <div className="px-3 py-6 text-center space-y-2">
+                <RefreshCw className="w-4 h-4 text-zinc-400 mx-auto animate-spin" />
+                <p className="text-xs text-zinc-400">Loading files...</p>
+              </div>
+            ) : connectedRepo && gitTree.length > 0 ? (
               renderTree(gitTree)
             ) : (
               <div className="px-3 py-4 text-center space-y-2">
