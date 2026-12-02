@@ -1819,7 +1819,7 @@ function CanvasViewInner() {
           {/* Trash zone */}
           <div
             ref={trashRef}
-            className={`absolute bottom-5 left-4 z-20 flex flex-col items-center justify-center gap-1 w-16 h-16 rounded-xl border-2 border-dashed transition-all select-none ${
+            className={`absolute bottom-4 left-16 z-20 flex flex-col items-center justify-center gap-1 w-16 h-16 rounded-xl border-2 border-dashed transition-all select-none ${
               trashActive
                 ? 'border-rose-400 bg-rose-500/15 scale-110'
                 : 'border-[#2a2a2a] bg-[#0c0c0c]/80'
