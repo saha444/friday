@@ -3,7 +3,6 @@ import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ScheduleModule } from '@nestjs/schedule';
-import { BullModule } from '@nestjs/bull';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { DatabaseModule } from './database/database.module';
@@ -56,36 +55,6 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
     // Cron job scheduling
     ScheduleModule.forRoot(),
-
-    // BullMQ — background job queues via Redis
-    BullModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => {
-        const redisUrl = config.get<string>('REDIS_URL');
-        if (redisUrl) {
-          const isTls = redisUrl.startsWith('rediss://');
-          return {
-            redis: isTls
-              ? {
-                  url: redisUrl,
-                  tls: { rejectUnauthorized: false },
-                  maxRetriesPerRequest: null,
-                }
-              : {
-                  url: redisUrl,
-                  maxRetriesPerRequest: null,
-                },
-          };
-        }
-        return {
-          redis: {
-            host: config.get('REDIS_HOST', 'localhost'),
-            port: config.get<number>('REDIS_PORT', 6379),
-            password: config.get('REDIS_PASSWORD'),
-          },
-        };
-      },
-    }),
 
     // Infrastructure
     DatabaseModule,

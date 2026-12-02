@@ -25,10 +25,7 @@
     "db:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.0.0",
-    "@aws-sdk/s3-request-presigner": "^3.0.0",
     "@friday/types": "workspace:*",
-    "@nestjs/bull": "^10.2.3",
     "@nestjs/common": "^11.0.0",
     "@nestjs/config": "^3.3.0",
     "@nestjs/core": "^11.0.0",
@@ -44,16 +41,12 @@
     "@octokit/rest": "^21.0.0",
     "@octokit/webhooks": "^13.0.0",
     "@prisma/client": "^6.0.0",
-    "@types/uuid": "^11.0.0",
     "bcryptjs": "^2.4.3",
-    "bull": "^4.16.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "cookie-parser": "^1.4.7",
     "helmet": "^8.0.0",
-    "ioredis": "^5.4.1",
     "jsonwebtoken": "^9.0.2",
-    "nanoid": "^5.0.0",
     "openai": "^4.0.0",
     "passport": "^0.7.0",
     "passport-github2": "^0.1.12",
@@ -63,7 +56,6 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "socket.io": "^4.8.0",
-    "uuid": "^14.0.2",
     "zod": "^3.23.0"
   },
   "devDependencies": {

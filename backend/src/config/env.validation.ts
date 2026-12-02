@@ -11,12 +11,6 @@ const envSchema = z.object({
   // Database
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
 
-  // Redis
-  REDIS_HOST: z.string().default('localhost'),
-  REDIS_PORT: z.coerce.number().default(6379),
-  REDIS_PASSWORD: z.string().optional(),
-  REDIS_URL: z.string().optional(),
-
   // GitHub App
   GITHUB_APP_ID: z.string().optional(),
   GITHUB_CLIENT_ID: z.string().optional(),
