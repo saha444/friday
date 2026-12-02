@@ -5,7 +5,7 @@
   "description": "Friday — Collaborative Software Development Workspace",
   "packageManager": "pnpm@12.4.1",
   "engines": {
-    "node": ">=20.0.0",
+    "node": "24.x",
     "pnpm": ">=9.0.0"
   },
   "scripts": {
@@ -16,6 +16,8 @@
     "test": "turbo run test",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\" --ignore-path .prettierignore",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,json,md}\" --ignore-path .prettierignore",
+    "postinstall": "pnpm --filter @friday/backend db:generate",
+    "vercel-build": "pnpm --filter @friday/backend db:generate",
     "prepare": "husky"
   },
   "devDependencies": {

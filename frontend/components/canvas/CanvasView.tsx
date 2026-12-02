@@ -346,25 +346,25 @@ function CanvasViewInner() {
   const latestCursorRef = useRef<{ x: number; y: number } | null>(null);
 
   const sendCursor = useCallback(
-    (x: number | null, y: number | null) => {
+    (x: number | null, y: number | null, status?: string) => {
       const bid = bandId;
       const pid = activePageIdRef.current;
       if (!bid || !pid) return;
       const socket = getSocket();
       if (!socket.connected) return;
-      socket.emit('canvas:cursor', { bandId: bid, pageId: pid, x, y });
+      socket.emit('canvas:cursor', { bandId: bid, pageId: pid, x, y, status });
     },
     [bandId],
   );
 
   const sendCursorThrottled = useCallback(
-    (x: number, y: number) => {
+    (x: number, y: number, status?: string) => {
       const t = cursorThrottleRef.current;
       latestCursorRef.current = { x, y };
       const elapsed = performance.now() - t.last;
       if (elapsed >= CURSOR_INTERVAL_MS) {
         t.last = performance.now();
-        sendCursor(x, y);
+        sendCursor(x, y, status);
         return;
       }
       if (!t.timer) {
@@ -373,7 +373,7 @@ function CanvasViewInner() {
           t.timer = null;
           t.last = performance.now();
           const p = latestCursorRef.current;
-          if (p) sendCursor(p.x, p.y);
+          if (p) sendCursor(p.x, p.y, status);
         }, CURSOR_INTERVAL_MS - elapsed);
       }
     },
@@ -383,7 +383,7 @@ function CanvasViewInner() {
   const handleCanvasMouseMove = useCallback(
     (event: React.MouseEvent) => {
       const point = reactFlow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
-      sendCursorThrottled(point.x, point.y);
+      sendCursorThrottled(point.x, point.y, myLockRef.current ? 'Editing' : undefined);
     },
     [reactFlow, sendCursorThrottled],
   );
@@ -397,6 +397,21 @@ function CanvasViewInner() {
     latestCursorRef.current = null;
     sendCursor(null, null);
   }, [sendCursor]);
+
+  const handleCanvasClick = useCallback(
+    (event: React.MouseEvent) => {
+      setConnecting(false);
+      setMoreMenuFor(null);
+      const bid = bandId;
+      const pid = activePageIdRef.current;
+      if (!bid || !pid) return;
+      const socket = getSocket();
+      if (!socket.connected) return;
+      const point = reactFlow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      socket.emit('canvas:click', { bandId: bid, pageId: pid, x: point.x, y: point.y });
+    },
+    [bandId, reactFlow],
+  );
 
   // ── Soft node-edit lock (Figma-style) ─────────────────────────────────────
   /** The node this tab currently has focused for editing (null when none). */
@@ -1344,6 +1359,15 @@ function CanvasViewInner() {
       alert('The canvas was restored to a previous version by another crew member.');
     };
 
+    // Ensure socket joins this band room immediately so presence and live cursors hydrate on reload
+    if (socket.connected) {
+      socket.emit('join:band', { bandId: bid });
+    }
+    const onConnect = () => {
+      socket.emit('join:band', { bandId: bid });
+    };
+    socket.on('connect', onConnect);
+
     socket.on('canvas:presence', onPresence);
     socket.on('canvas:node-locks', onNodeLocks);
     socket.on('canvas:page-state-synced', onPageSynced);
@@ -1355,6 +1379,7 @@ function CanvasViewInner() {
     socket.on('canvas:version-deleted', onVersionSaved);
 
     return () => {
+      socket.off('connect', onConnect);
       socket.off('canvas:presence', onPresence);
       socket.off('canvas:node-locks', onNodeLocks);
       socket.off('canvas:page-state-synced', onPageSynced);
@@ -1595,10 +1620,7 @@ function CanvasViewInner() {
             }}
             onDrop={handleDrop}
             onDragOver={handleDragOver}
-            onPaneClick={() => {
-              setConnecting(false);
-              setMoreMenuFor(null);
-            }}
+            onPaneClick={handleCanvasClick}
             nodeTypes={canvasNodeTypes}
             minZoom={0.25}
             maxZoom={2}
@@ -1621,15 +1643,22 @@ function CanvasViewInner() {
             <Controls
               className="!bg-[#101010] !border !border-[#262626] !text-zinc-300 [&>button]:!bg-[#101010] [&>button]:!border-b [&>button]:!border-[#262626] [&>button:hover]:!bg-[#1a1a1a]"
             />
-            {nodes.length > 8 && (
-              <MiniMap
-                className="!bg-[#0a0a0a] !border !border-[#262626]"
-                maskColor="rgba(0,0,0,0.7)"
-                nodeColor="#3f3f46"
-                pannable
-                zoomable
-              />
-            )}
+            <MiniMap
+              position="bottom-right"
+              className="!bg-[#0c0c0c]/95 !border !border-[#2a2a2a] !rounded-xl !shadow-[0_8px_24px_rgba(0,0,0,0.65)] overflow-hidden"
+              style={{ width: 204, height: 132 }}
+              maskColor="rgba(0, 0, 0, 0.68)"
+              nodeColor={(n) => {
+                if (n.type === 'PRD') return '#a78bfa';
+                if (n.type === 'GEMINI') return '#c084fc';
+                if (n.type === 'ARCHITECTURE') return '#38bdf8';
+                if (n.type === 'NOTE') return '#fbbf24';
+                return '#52525b';
+              }}
+              nodeStrokeWidth={2}
+              pannable
+              zoomable
+            />
           </ReactFlow>
 
           {/* Live cursors of other crew members (color + profile pic) */}

@@ -5,10 +5,28 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Octokit } from '@octokit/rest';
-import { createAppAuth } from '@octokit/auth-app';
+import type { Octokit } from '@octokit/rest';
 import { PrismaService } from '../../database/prisma.service';
 import type { ConnectRepositoryDto } from './dto/connect-repository.dto';
+
+const dynamicImport = new Function('specifier', 'return import(specifier)') as (
+  specifier: string,
+) => Promise<any>;
+
+let octokitCtor: any = null;
+let createAppAuthFn: any = null;
+
+async function getOctokitDeps(): Promise<{ Octokit: any; createAppAuth: any }> {
+  if (!octokitCtor) {
+    const rest = await dynamicImport('@octokit/rest');
+    octokitCtor = rest.Octokit;
+  }
+  if (!createAppAuthFn) {
+    const authApp = await dynamicImport('@octokit/auth-app');
+    createAppAuthFn = authApp.createAppAuth;
+  }
+  return { Octokit: octokitCtor, createAppAuth: createAppAuthFn };
+}
 
 /**
  * GithubService — All GitHub API calls centralized here.
@@ -18,7 +36,8 @@ import type { ConnectRepositoryDto } from './dto/connect-repository.dto';
 @Injectable()
 export class GithubService {
   private readonly logger = new Logger(GithubService.name);
-  private readonly appOctokit: Octokit | null = null;
+  private appOctokit: Octokit | null = null;
+  private readonly hasAppConfig: boolean;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -26,23 +45,28 @@ export class GithubService {
   ) {
     const appId = config.get<string>('GITHUB_APP_ID');
     const privateKey = config.get<string>('GITHUB_PRIVATE_KEY');
-    const clientId = config.get<string>('GITHUB_CLIENT_ID');
-    const clientSecret = config.get<string>('GITHUB_CLIENT_SECRET');
-
-    if (appId && privateKey) {
-      this.appOctokit = new Octokit({
-        authStrategy: createAppAuth,
-        auth: {
-          appId,
-          privateKey: privateKey.replace(/\\n/g, '\n'), // Handle escaped newlines in env
-          clientId,
-          clientSecret,
-        },
-      });
-      this.logger.log('GitHub App initialized');
+    this.hasAppConfig = !!(appId && privateKey);
+    if (this.hasAppConfig) {
+      this.logger.log('GitHub App credentials detected');
     } else {
       this.logger.warn('GitHub App credentials not configured — GitHub features will be limited');
     }
+  }
+
+  private async getAppOctokit(): Promise<Octokit | null> {
+    if (!this.hasAppConfig) return null;
+    if (this.appOctokit) return this.appOctokit;
+    const { Octokit: OctokitClass, createAppAuth } = await getOctokitDeps();
+    this.appOctokit = new OctokitClass({
+      authStrategy: createAppAuth,
+      auth: {
+        appId: this.config.get<string>('GITHUB_APP_ID'),
+        privateKey: this.config.get<string>('GITHUB_PRIVATE_KEY', '').replace(/\\n/g, '\n'),
+        clientId: this.config.get<string>('GITHUB_CLIENT_ID'),
+        clientSecret: this.config.get<string>('GITHUB_CLIENT_SECRET'),
+      },
+    });
+    return this.appOctokit;
   }
 
   /**
@@ -50,11 +74,11 @@ export class GithubService {
    * Uses cached tokens from Redis where possible.
    */
   private async getInstallationOctokit(installationId: number): Promise<Octokit> {
-    if (!this.appOctokit) {
+    if (!this.hasAppConfig) {
       throw new BadRequestException('GitHub App not configured');
     }
-
-    return new Octokit({
+    const { Octokit: OctokitClass, createAppAuth } = await getOctokitDeps();
+    return new OctokitClass({
       authStrategy: createAppAuth,
       auth: {
         appId: this.config.get<string>('GITHUB_APP_ID'),
@@ -65,13 +89,14 @@ export class GithubService {
   }
 
   private async getRepoOctokit(repo: any, userToken?: string | null): Promise<Octokit> {
+    const { Octokit: OctokitClass } = await getOctokitDeps();
     // 1. Explicit user token from active request
     if (userToken && userToken !== 'dev-token-local' && userToken.startsWith('gh')) {
-      return new Octokit({ auth: userToken });
+      return new OctokitClass({ auth: userToken });
     }
 
     // 2. GitHub App installation Octokit
-    if (repo.installationId && this.appOctokit) {
+    if (repo.installationId && this.hasAppConfig) {
       try {
         return await this.getInstallationOctokit(repo.installationId);
       } catch (e: any) {
@@ -95,7 +120,7 @@ export class GithubService {
         });
 
         if (memberWithToken?.user?.githubToken) {
-          return new Octokit({ auth: memberWithToken.user.githubToken });
+          return new OctokitClass({ auth: memberWithToken.user.githubToken });
         }
 
         const band = await this.prisma.band.findUnique({
@@ -103,7 +128,7 @@ export class GithubService {
           include: { creator: true },
         });
         if (band?.creator?.githubToken?.startsWith('gh')) {
-          return new Octokit({ auth: band.creator.githubToken });
+          return new OctokitClass({ auth: band.creator.githubToken });
         }
 
         const anyUserWithToken = await this.prisma.user.findFirst({
@@ -114,7 +139,7 @@ export class GithubService {
           },
         });
         if (anyUserWithToken?.githubToken) {
-          return new Octokit({ auth: anyUserWithToken.githubToken });
+          return new OctokitClass({ auth: anyUserWithToken.githubToken });
         }
       } catch (dbErr: any) {
         this.logger.warn(`Failed to query user GitHub token from DB: ${dbErr.message}`);
@@ -124,19 +149,20 @@ export class GithubService {
     // 4. Server configuration token
     const token = this.config.get<string>('GITHUB_TOKEN');
     if (token) {
-      return new Octokit({ auth: token });
+      return new OctokitClass({ auth: token });
     }
 
     // 5. Fallback unauthenticated
-    return new Octokit();
+    return new OctokitClass();
   }
 
   /**
    * Get an Octokit instance using the user's personal GitHub token.
    * Used for user-identity operations (not repository operations).
    */
-  getUserOctokit(githubToken: string): Octokit {
-    return new Octokit({ auth: githubToken });
+  async getUserOctokit(githubToken: string): Promise<Octokit> {
+    const { Octokit: OctokitClass } = await getOctokitDeps();
+    return new OctokitClass({ auth: githubToken });
   }
 
   /**
@@ -157,9 +183,10 @@ export class GithubService {
 
     // Auto-detect installationId using GitHub App if not explicitly provided
     let installationId = dto.installationId;
-    if (!installationId && this.appOctokit) {
+    const appOctokit = await this.getAppOctokit();
+    if (!installationId && appOctokit) {
       try {
-        const installRes = await this.appOctokit.apps.getRepoInstallation({
+        const installRes = await appOctokit.apps.getRepoInstallation({
           owner: dto.owner,
           repo: dto.repo,
         });
@@ -181,13 +208,13 @@ export class GithubService {
     };
     try {
       if (dto.githubToken && dto.githubToken !== 'dev-token-local') {
-        const userOctokit = this.getUserOctokit(dto.githubToken);
+        const userOctokit = await this.getUserOctokit(dto.githubToken);
         const response = await userOctokit.repos.get({
           owner: dto.owner,
           repo: dto.repo,
         });
         repoData = response.data;
-      } else if (installationId && this.appOctokit) {
+      } else if (installationId && appOctokit) {
         const instOctokit = await this.getInstallationOctokit(installationId);
         const response = await instOctokit.repos.get({
           owner: dto.owner,
@@ -196,7 +223,8 @@ export class GithubService {
         repoData = response.data;
       } else {
         // Public repo fallback check
-        const anonOctokit = new Octokit();
+        const { Octokit: OctokitClass } = await getOctokitDeps();
+        const anonOctokit = new OctokitClass();
         const response = await anonOctokit.repos.get({
           owner: dto.owner,
           repo: dto.repo,

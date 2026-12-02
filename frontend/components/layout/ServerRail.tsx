@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Radio,
   Plus,
@@ -8,9 +8,37 @@ import {
   User as UserIcon,
   Trash2,
   AlertTriangle,
+  Check,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
+import ThemeToggle from '../ui/ThemeToggle';
+
+type UserPresenceStatus = 'online' | 'idle' | 'dnd';
+
+const STATUS_META: Record<
+  UserPresenceStatus,
+  { label: string; dot: string; text: string; description: string }
+> = {
+  online: {
+    label: 'Online',
+    dot: 'bg-emerald-500',
+    text: 'text-emerald-400',
+    description: 'Active and available',
+  },
+  idle: {
+    label: 'Idle',
+    dot: 'bg-amber-400',
+    text: 'text-amber-300',
+    description: 'Away from keyboard',
+  },
+  dnd: {
+    label: 'Do Not Disturb',
+    dot: 'bg-rose-500',
+    text: 'text-rose-400',
+    description: 'Mute notifications',
+  },
+};
 
 export default function ServerRail() {
   const {
@@ -39,6 +67,35 @@ export default function ServerRail() {
   const [bandToDelete, setBandToDelete] = useState<any | null>(null);
   const [isDeletingBand, setIsDeletingBand] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // User Presence Status state
+  const [presenceStatus, setPresenceStatus] = useState<UserPresenceStatus>('online');
+  const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
+  const statusMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const saved = localStorage.getItem('friday-user-status') as UserPresenceStatus | null;
+    if (saved === 'online' || saved === 'idle' || saved === 'dnd') {
+      setPresenceStatus(saved);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isStatusMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (statusMenuRef.current && !statusMenuRef.current.contains(e.target as Node)) {
+        setIsStatusMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isStatusMenuOpen]);
+
+  const selectPresenceStatus = (next: UserPresenceStatus) => {
+    setPresenceStatus(next);
+    localStorage.setItem('friday-user-status', next);
+    setIsStatusMenuOpen(false);
+  };
 
   async function handleDeleteBand(bandId: string) {
     setIsDeletingBand(true);
@@ -240,29 +297,79 @@ export default function ServerRail() {
           </div>
         </div>
 
-        {/* User Mini Avatar at bottom */}
-        {user && (
-          <div className="pt-2.5 mt-2 border-t border-[#1a1a1a] w-full flex items-center justify-center shrink-0">
-            <div className="relative group">
-              {user.avatarUrl ? (
-                <img
-                  src={user.avatarUrl}
-                  alt={user.displayName}
-                  className="w-10 h-10 rounded-full border border-[#262626] hover:border-[#404040] transition-colors"
+        {/* Theme Toggle + User Mini Avatar at bottom */}
+        <div className="pt-2.5 mt-2 border-t border-[#1a1a1a] w-full flex flex-col items-center gap-2.5 shrink-0">
+          <ThemeToggle variant="rail" />
+
+          {user && (
+            <div ref={statusMenuRef} className="relative group flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => setIsStatusMenuOpen((v) => !v)}
+                aria-label="Set presence status"
+                className="relative rounded-full focus:outline-none cursor-pointer"
+              >
+                {user.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.displayName}
+                    className="w-10 h-10 rounded-full border border-[#262626] hover:border-[#404040] transition-colors"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-full bg-[#171717] flex items-center justify-center text-neutral-300 border border-[#262626] hover:border-[#404040]">
+                    <UserIcon className="w-5 h-5" />
+                  </div>
+                )}
+                <span
+                  className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ${STATUS_META[presenceStatus].dot} border-2 border-[#000000]`}
                 />
-              ) : (
-                <div className="w-10 h-10 rounded-full bg-[#171717] flex items-center justify-center text-neutral-300">
-                  <UserIcon className="w-5 h-5" />
+              </button>
+
+              {!isStatusMenuOpen && (
+                <div className="absolute left-[76px] bottom-0 px-3 py-1.5 rounded-md bg-[#141414] text-white text-[13px] font-semibold whitespace-nowrap shadow-2xl border border-[#2a2a2a] opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
+                  <p className="font-bold">{user.displayName}</p>
+                  <p className={`text-xs font-mono ${STATUS_META[presenceStatus].text}`}>
+                    {STATUS_META[presenceStatus].label}
+                  </p>
                 </div>
               )}
-              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-[#000000]" />
-              <div className="absolute left-[76px] bottom-0 px-3 py-1.5 rounded-md bg-[#141414] text-white text-[13px] font-semibold whitespace-nowrap shadow-2xl border border-[#2a2a2a] opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
-                <p className="font-bold">{user.displayName}</p>
-                <p className="text-xs text-emerald-400 font-mono">Online</p>
-              </div>
+
+              {isStatusMenuOpen && (
+                <div className="fixed left-[76px] bottom-3 w-52 p-1.5 rounded-xl bg-[#111111] border border-[#2a2a2a] shadow-2xl z-[100]">
+                  <div className="px-2.5 py-1.5 border-b border-[#1f1f1f] mb-1">
+                    <p className="text-xs font-bold text-white truncate">{user.displayName}</p>
+                    <p className="text-[10px] text-neutral-500 font-mono">Set status</p>
+                  </div>
+                  {(['online', 'idle', 'dnd'] as UserPresenceStatus[]).map((st) => {
+                    const meta = STATUS_META[st];
+                    const active = presenceStatus === st;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => selectPresenceStatus(st)}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#1c1c1c] text-white'
+                            : 'text-neutral-300 hover:bg-[#171717] hover:text-white'
+                        }`}
+                      >
+                        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${meta.dot}`} />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold leading-tight">{meta.label}</div>
+                          <div className="text-[10px] text-neutral-500 leading-tight">
+                            {meta.description}
+                          </div>
+                        </div>
+                        {active && <Check className="w-3.5 h-3.5 text-violet-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </nav>
 
       {/* Create Band Modal */}

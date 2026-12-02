@@ -60,3 +60,5 @@ backend/prisma/dev.db-journal
 *policy.yml
 *policy.yaml
 
+.vercel
+.env*

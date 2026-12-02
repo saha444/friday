@@ -45,13 +45,13 @@ export class AuthController {
     res.cookie('friday_token', token, {
       httpOnly: true,
       secure: isProd,
-      sameSite: isProd ? 'strict' : 'lax',
+      sameSite: isProd ? 'none' : 'lax',
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
       path: '/',
     });
 
     this.logger.log('GitHub OAuth callback successful, redirecting to frontend workspace');
-    res.redirect(`${frontendUrl}/workspace`);
+    res.redirect(`${frontendUrl}/workspace#token=${encodeURIComponent(token)}`);
   }
 
   /**

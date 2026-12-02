@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   GitBranch,
   GitCommitHorizontal,
@@ -10,6 +10,11 @@ import {
   X,
   ExternalLink,
   FileText,
+  ListChecks,
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  Sparkles,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
@@ -23,6 +28,34 @@ interface RepoInfo {
   htmlUrl: string;
 }
 
+interface RequirementItem {
+  id: string;
+  identifier: string;
+  title: string;
+  description: string;
+  priority: string;
+  status: string;
+  changeState?: string;
+  acceptanceCriteria?: Array<{ text: string; done: boolean; completedAt?: string | null }>;
+  createdAt: string;
+  createdBy?: { id: string; displayName: string; avatarUrl?: string | null };
+}
+
+const STATUS_META: Record<string, { label: string; badge: string; dot: string }> = {
+  DRAFT: { label: 'Draft', badge: 'bg-zinc-500/15 text-zinc-300 border-zinc-500/30', dot: 'bg-zinc-400' },
+  REVIEW_REQUIRED: { label: 'In Review', badge: 'bg-amber-500/15 text-amber-300 border-amber-500/30', dot: 'bg-amber-400' },
+  APPROVED: { label: 'Approved', badge: 'bg-sky-500/15 text-sky-300 border-sky-500/30', dot: 'bg-sky-400' },
+  IMPLEMENTED: { label: 'Implemented', badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30', dot: 'bg-emerald-400' },
+  DEPRECATED: { label: 'Deprecated', badge: 'bg-rose-500/15 text-rose-300 border-rose-500/30', dot: 'bg-rose-400' },
+};
+
+const PRIORITY_META: Record<string, { label: string; cls: string }> = {
+  LOW: { label: 'Low', cls: 'text-zinc-400 bg-zinc-500/10 border-zinc-500/30' },
+  MEDIUM: { label: 'Med', cls: 'text-sky-300 bg-sky-500/10 border-sky-500/30' },
+  HIGH: { label: 'High', cls: 'text-amber-300 bg-amber-500/10 border-amber-500/30' },
+  CRITICAL: { label: 'Crit', cls: 'text-rose-300 bg-rose-500/10 border-rose-500/30' },
+};
+
 export default function OverviewView() {
   const { activeBand, setActiveTab } = useWorkspaceStore();
   const bandId = activeBand?.id;
@@ -30,6 +63,8 @@ export default function OverviewView() {
   const [repo, setRepo] = useState<RepoInfo | null>(null);
   const [prdVersions, setPrdVersions] = useState<any[]>([]);
   const [prdError, setPrdError] = useState<string | null>(null);
+  const [requirements, setRequirements] = useState<RequirementItem[]>([]);
+  const [reqFilter, setReqFilter] = useState<string>('ALL');
   const [commits, setCommits] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
   const [pulls, setPulls] = useState<any[]>([]);
@@ -49,6 +84,7 @@ export default function OverviewView() {
       setBranches([]);
       setPulls([]);
       setPrdVersions([]);
+      setRequirements([]);
       return;
     }
     setRepo(null);
@@ -57,11 +93,15 @@ export default function OverviewView() {
     setPulls([]);
     setGitLoading(true);
 
-    const [repoRes, prdRes] = await Promise.all([
+    const [repoRes, prdRes, reqRes] = await Promise.all([
       api.get<RepoInfo>(`/github/bands/${bandId}/repository`).catch(() => null),
       api.get<any[]>(`/bands/${bandId}/prd/versions`).catch(() => null),
+      api.get<RequirementItem[]>(`/bands/${bandId}/requirements`).catch(() => []),
     ]);
+
     setRepo(repoRes);
+    setRequirements(Array.isArray(reqRes) ? reqRes : []);
+
     if (prdRes && prdRes.length > 0) {
       setPrdVersions(prdRes);
       setPrdError(null);
@@ -69,6 +109,7 @@ export default function OverviewView() {
       setPrdVersions([]);
       setPrdError('No PRD versions yet — save a version from Product Requirements.');
     }
+
     if (repoRes) {
       const [c, b, p] = await Promise.all([
         api.get(`/github/bands/${bandId}/commits?limit=12`).catch(() => []),
@@ -108,6 +149,22 @@ export default function OverviewView() {
   }
 
   const defaultBranch = repo?.defaultBranch;
+
+  // Filtered requirements
+  const filteredRequirements = useMemo(() => {
+    if (reqFilter === 'ALL') return requirements;
+    return requirements.filter((r) => r.status === reqFilter);
+  }, [requirements, reqFilter]);
+
+  const reqCounts = useMemo(() => {
+    return {
+      ALL: requirements.length,
+      APPROVED: requirements.filter((r) => r.status === 'APPROVED').length,
+      REVIEW_REQUIRED: requirements.filter((r) => r.status === 'REVIEW_REQUIRED').length,
+      IMPLEMENTED: requirements.filter((r) => r.status === 'IMPLEMENTED').length,
+      DRAFT: requirements.filter((r) => r.status === 'DRAFT').length,
+    };
+  }, [requirements]);
 
   return (
     <div className="flex-1 p-6 overflow-y-auto bg-[#000000] space-y-6 select-none">
@@ -154,10 +211,19 @@ export default function OverviewView() {
 
       {/* ── 3. PRD version history row ─────────────────────────────────────── */}
       <section>
-        <h2 className="text-xs font-bold text-zinc-400 uppercase tracking-wider mb-3 flex items-center space-x-2">
-          <FileText className="w-3.5 h-3.5" />
-          <span>PRD Version History</span>
-        </h2>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-xs font-bold text-zinc-400 uppercase tracking-wider flex items-center space-x-2">
+            <FileText className="w-3.5 h-3.5" />
+            <span>PRD Version History</span>
+          </h2>
+          <button
+            onClick={() => setActiveTab('prd')}
+            className="text-xs text-[#bfdbfe] hover:text-white flex items-center space-x-1 transition-colors"
+          >
+            <span>Open PRD</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
         {prdError ? (
           <div className="p-5 rounded-xl border border-dashed border-[#222222] text-center">
             <p className="text-sm text-zinc-500">{prdError}</p>
@@ -167,7 +233,8 @@ export default function OverviewView() {
             {prdVersions.map((v) => (
               <div
                 key={v.id}
-                className="min-w-[240px] max-w-[264px] shrink-0 p-3.5 rounded-xl bg-[#0a0a0a] border border-[#1f1f1f] hover:border-[#333333] transition-colors"
+                onClick={() => setActiveTab('prd')}
+                className="min-w-[240px] max-w-[264px] shrink-0 p-3.5 rounded-xl bg-[#0a0a0a] border border-[#1f1f1f] hover:border-[#333333] transition-colors cursor-pointer group"
               >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-mono font-bold text-[#bfdbfe]">
@@ -175,7 +242,7 @@ export default function OverviewView() {
                   </span>
                   <span className="text-[10px] text-zinc-500">{relativeTime(v.createdAt)}</span>
                 </div>
-                <p className="text-sm font-semibold text-zinc-200 truncate mt-1.5">{v.title}</p>
+                <p className="text-sm font-semibold text-zinc-200 truncate mt-1.5 group-hover:text-white transition-colors">{v.title}</p>
                 <p className="text-xs text-zinc-400 mt-1 leading-relaxed line-clamp-3 h-[3rem]">
                   {v.changeSummary || 'No change summary for this version.'}
                 </p>
@@ -201,7 +268,159 @@ export default function OverviewView() {
         )}
       </section>
 
-      {/* ── 4. Git: commits / branches / pull requests ─────────────────────── */}
+      {/* ── 4. Features & Functional Requirements Tracker ────────────────── */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center space-x-2">
+            <h2 className="text-xs font-bold text-zinc-400 uppercase tracking-wider flex items-center space-x-2">
+              <ListChecks className="w-3.5 h-3.5 text-violet-400" />
+              <span>Features & Requirements ({requirements.length})</span>
+            </h2>
+          </div>
+
+          {/* Status filter pills & PRD shortcut */}
+          <div className="flex items-center space-x-2">
+            <div className="flex items-center bg-[#0d0d0d] border border-[#1f1f1f] rounded-lg p-0.5 text-[11px]">
+              {(['ALL', 'APPROVED', 'REVIEW_REQUIRED', 'IMPLEMENTED', 'DRAFT'] as const).map((key) => {
+                const count = reqCounts[key] || 0;
+                const label = key === 'ALL' ? 'All' : key === 'REVIEW_REQUIRED' ? 'In Review' : STATUS_META[key]?.label || key;
+                const active = reqFilter === key;
+                return (
+                  <button
+                    key={key}
+                    onClick={() => setReqFilter(key)}
+                    className={`px-2 py-1 rounded-md transition-colors font-medium flex items-center space-x-1 ${
+                      active
+                        ? 'bg-[#1e1e1e] text-white shadow-sm font-semibold'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    <span className="text-[10px] text-zinc-500 font-mono">({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              onClick={() => setActiveTab('prd')}
+              className="px-3 py-1.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-200 text-xs font-semibold flex items-center space-x-1.5 transition-all"
+            >
+              <Plus className="w-3.5 h-3.5 text-violet-400" />
+              <span>Add Feature</span>
+            </button>
+          </div>
+        </div>
+
+        {filteredRequirements.length === 0 ? (
+          <div className="p-6 rounded-xl border border-dashed border-[#222222] text-center bg-[#070707]">
+            <ListChecks className="w-5 h-5 text-zinc-600 mx-auto mb-2" />
+            <p className="text-sm text-zinc-400 font-medium">
+              {reqFilter === 'ALL'
+                ? 'No functional features or requirements documented yet.'
+                : `No requirements matching status "${reqFilter}".`}
+            </p>
+            <p className="text-xs text-zinc-600 mt-1">
+              Define functional requirements (FR-xxx) in Product Requirements to track criteria and architecture alignment.
+            </p>
+            <button
+              onClick={() => setActiveTab('prd')}
+              className="mt-3.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-white transition-colors inline-flex items-center space-x-1.5"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Create in PRD</span>
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {filteredRequirements.map((req) => {
+              const statusMeta = STATUS_META[req.status] || STATUS_META.DRAFT;
+              const prioMeta = PRIORITY_META[req.priority] || PRIORITY_META.MEDIUM;
+              const criteria = req.acceptanceCriteria || [];
+              const doneCount = criteria.filter((c) => c.done).length;
+              const progressPct = criteria.length > 0 ? Math.round((doneCount / criteria.length) * 100) : 0;
+
+              return (
+                <div
+                  key={req.id}
+                  onClick={() => setActiveTab('prd')}
+                  className="p-3.5 rounded-xl bg-[#0a0a0a] border border-[#1c1c1c] hover:border-[#333333] transition-all cursor-pointer group flex flex-col justify-between"
+                >
+                  <div>
+                    {/* Header tags: Identifier, Priority, Status */}
+                    <div className="flex items-center justify-between gap-1.5 mb-2">
+                      <div className="flex items-center space-x-1.5 min-w-0">
+                        <span className="text-[11px] font-mono font-bold text-violet-300 bg-violet-500/10 px-1.5 py-0.5 rounded border border-violet-500/20 shrink-0">
+                          {req.identifier}
+                        </span>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border uppercase shrink-0 ${prioMeta.cls}`}>
+                          {prioMeta.label}
+                        </span>
+                      </div>
+
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border flex items-center space-x-1 shrink-0 ${statusMeta.badge}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dot}`} />
+                        <span>{statusMeta.label}</span>
+                      </span>
+                    </div>
+
+                    {/* Title & Description */}
+                    <h3 className="text-sm font-semibold text-zinc-100 group-hover:text-white transition-colors line-clamp-1">
+                      {req.title}
+                    </h3>
+                    <p className="text-xs text-zinc-400 mt-1 line-clamp-2 leading-relaxed">
+                      {req.description || 'No detailed requirement description provided.'}
+                    </p>
+                  </div>
+
+                  {/* Criteria completion bar & author */}
+                  <div className="mt-3.5 pt-2.5 border-t border-[#171717] space-y-2">
+                    {criteria.length > 0 ? (
+                      <div>
+                        <div className="flex items-center justify-between text-[10px] text-zinc-400 mb-1 font-mono">
+                          <span>Criteria</span>
+                          <span className={doneCount === criteria.length ? 'text-emerald-400 font-bold' : ''}>
+                            {doneCount}/{criteria.length} done
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-[#1c1c1c] overflow-hidden">
+                          <div
+                            className={`h-full transition-all duration-300 rounded-full ${
+                              progressPct === 100 ? 'bg-emerald-500' : 'bg-violet-500'
+                            }`}
+                            style={{ width: `${progressPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center text-[10px] text-zinc-500">
+                        <Clock className="w-3 h-3 mr-1 opacity-70" />
+                        <span>No criteria specified</span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between text-[10px] text-zinc-500 pt-0.5">
+                      <div className="flex items-center space-x-1.5 truncate">
+                        {req.createdBy?.avatarUrl ? (
+                          <img src={req.createdBy.avatarUrl} alt="" className="w-3.5 h-3.5 rounded-full border border-[#2a2a2a]" />
+                        ) : (
+                          <span className="w-3.5 h-3.5 rounded-full bg-[#1c1c1c] flex items-center justify-center text-[7px] font-bold text-zinc-400">
+                            {(req.createdBy?.displayName || '?').slice(0, 2).toUpperCase()}
+                          </span>
+                        )}
+                        <span className="truncate">{req.createdBy?.displayName || 'Teammate'}</span>
+                      </div>
+                      <span className="font-mono text-zinc-600">{relativeTime(req.createdAt)}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* ── 5. Git: commits / branches / pull requests ─────────────────────── */}
       {repo ? (
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* Commits */}

@@ -183,6 +183,18 @@ export interface CursorInfo {
   name: string;
   color: string;
   avatarUrl: string | null;
+  status?: string | null;
+}
+
+/** Click interaction broadcast through the `canvas:click` socket event. */
+export interface CanvasClickInfo {
+  bandId: string;
+  pageId: string;
+  x: number;
+  y: number;
+  userId: string;
+  name: string;
+  color: string;
 }
 
 /** Full page state broadcast on `canvas:page-state-synced`. */

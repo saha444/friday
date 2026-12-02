@@ -37,6 +37,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(EventsGateway.name);
   private userSocketMap = new Map<string, Set<string>>(); // userId -> Set<socketId>
   private bandSockets = new Map<string, Map<string, BandMemberInfo>>(); // bandId -> userId -> member
+  private bandUserSockets = new Map<string, Map<string, Set<string>>>(); // bandId -> userId -> Set<socketId>
   /**
    * Soft node-edit locks (Figma-style): while a member is actively editing a
    * node, other members are read-only on it. Keyed per socket so closing one
@@ -98,10 +99,15 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         this.userSocketMap.delete(userId);
       }
     }
-    for (const [bandId, members] of this.bandSockets) {
-      if (members.has(userId)) {
-        members.delete(userId);
-        this.emitPresence(bandId);
+    for (const [bandId, userSocketsMap] of this.bandUserSockets) {
+      if (userId && userSocketsMap.has(userId)) {
+        const userSockets = userSocketsMap.get(userId)!;
+        userSockets.delete(client.id);
+        if (userSockets.size === 0) {
+          userSocketsMap.delete(userId);
+          this.bandSockets.get(bandId)?.delete(userId);
+          this.emitPresence(bandId);
+        }
       }
       if (this.releaseSocketLocks(bandId, client.id)) {
         this.emitNodeLocks(bandId);
@@ -155,7 +161,16 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!this.bandSockets.has(data.bandId)) {
       this.bandSockets.set(data.bandId, new Map());
     }
+    if (!this.bandUserSockets.has(data.bandId)) {
+      this.bandUserSockets.set(data.bandId, new Map());
+    }
     this.bandSockets.get(data.bandId)!.set(userId, member);
+
+    if (!this.bandUserSockets.get(data.bandId)!.has(userId)) {
+      this.bandUserSockets.get(data.bandId)!.set(userId, new Set());
+    }
+    this.bandUserSockets.get(data.bandId)!.get(userId)!.add(client.id);
+
     this.emitPresence(data.bandId);
     this.logger.debug(`Socket ${client.id} joined room band:${data.bandId}`);
     return { status: 'joined', room: `band:${data.bandId}` };
@@ -216,8 +231,18 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       client.leave(`band:${data.bandId}`);
       const userId = client.data.userId;
       if (userId) {
-        this.bandSockets.get(data.bandId)?.delete(userId);
-        this.emitPresence(data.bandId);
+        const userSockets = this.bandUserSockets.get(data.bandId)?.get(userId);
+        if (userSockets) {
+          userSockets.delete(client.id);
+          if (userSockets.size === 0) {
+            this.bandUserSockets.get(data.bandId)?.delete(userId);
+            this.bandSockets.get(data.bandId)?.delete(userId);
+            this.emitPresence(data.bandId);
+          }
+        } else {
+          this.bandSockets.get(data.bandId)?.delete(userId);
+          this.emitPresence(data.bandId);
+        }
       }
       if (this.releaseSocketLocks(data.bandId, client.id)) {
         this.emitNodeLocks(data.bandId);
@@ -241,13 +266,20 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
    * pointer left the canvas — receivers hide the cursor.
    */
   @SubscribeMessage('canvas:cursor')
-  handleCanvasCursor(
+  async handleCanvasCursor(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { bandId?: string; pageId?: string; x?: number | null; y?: number | null },
+    @MessageBody() data: { bandId?: string; pageId?: string; x?: number | null; y?: number | null; status?: string },
   ) {
     const userId = client.data.userId;
     if (!userId || !data?.bandId || !data.pageId) return;
-    const member = this.bandSockets.get(data.bandId)?.get(userId);
+    let member = this.bandSockets.get(data.bandId)?.get(userId);
+    if (!member) {
+      member = (await this.resolveBandMember(userId, data.bandId)) || undefined;
+      if (member) {
+        if (!this.bandSockets.has(data.bandId)) this.bandSockets.set(data.bandId, new Map());
+        this.bandSockets.get(data.bandId)!.set(userId, member);
+      }
+    }
     if (!member) return;
 
     const x = data.x == null ? null : Math.round(Number(data.x) || 0);
@@ -261,6 +293,34 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       name: member.displayName,
       color: member.color,
       avatarUrl: member.avatarUrl,
+      status: data.status || null,
+    });
+  }
+
+  /**
+   * Broadcast click interaction on canvas (triggers a teammate ripple animation).
+   */
+  @SubscribeMessage('canvas:click')
+  async handleCanvasClick(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { bandId?: string; pageId?: string; x: number; y: number },
+  ) {
+    const userId = client.data.userId;
+    if (!userId || !data?.bandId || !data.pageId) return;
+    let member = this.bandSockets.get(data.bandId)?.get(userId);
+    if (!member) {
+      member = (await this.resolveBandMember(userId, data.bandId)) || undefined;
+    }
+    if (!member) return;
+
+    this.server?.to(`band:${data.bandId}`).emit('canvas:click', {
+      bandId: data.bandId,
+      pageId: data.pageId,
+      x: Math.round(Number(data.x) || 0),
+      y: Math.round(Number(data.y) || 0),
+      userId,
+      name: member.displayName,
+      color: member.color,
     });
   }
 

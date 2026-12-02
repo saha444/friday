@@ -62,7 +62,7 @@ export default function NodeLockOverlay({
             />
             {/* "Who is editing" badge, top-right corner of the node */}
             <div
-              className="absolute flex items-center gap-1 rounded-full pl-0.5 pr-2 py-0.5 shadow-md border border-white/30"
+              className="absolute inline-flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-0.5 w-max max-w-[220px] overflow-hidden shadow-md border border-white/30"
               style={{
                 left: left + width,
                 top: top - 14,
@@ -74,14 +74,14 @@ export default function NodeLockOverlay({
                 <img
                   src={lock.avatarUrl}
                   alt=""
-                  className="w-4 h-4 rounded-full object-cover bg-white/20"
+                  className="w-4 h-4 rounded-full object-cover bg-white/20 shrink-0"
                 />
               ) : (
-                <span className="w-4 h-4 rounded-full bg-white/25 flex items-center justify-center text-[8px] font-bold text-white leading-none">
+                <span className="w-4 h-4 rounded-full bg-white/25 flex items-center justify-center text-[8px] font-bold text-white leading-none shrink-0">
                   {lock.name.slice(0, 2).toUpperCase()}
                 </span>
               )}
-              <span className="text-[10px] font-semibold text-white leading-none whitespace-nowrap">
+              <span className="text-[10px] font-semibold text-white leading-none whitespace-nowrap truncate">
                 {mine ? 'Editing' : `${lock.name.split(' ')[0]} is editing`}
               </span>
             </div>

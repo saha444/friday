@@ -20,6 +20,7 @@ import {
 import ParticleDrift from '../components/ui/particle-drift';
 import DecryptedText from '../components/ui/decrypted-text';
 import ScrollReveal from '../components/ui/scroll-reveal';
+import ThemeToggle from '../components/ui/ThemeToggle';
 import { api } from '../lib/api';
 
 const ROTATING_WORDS = [
@@ -89,7 +90,7 @@ export default function LandingPage() {
     }
   }
 
-  const isDark = theme === 'dark';
+  const isDark = true;
 
   return (
     <div
@@ -180,7 +181,7 @@ export default function LandingPage() {
             </Link>
           ) : (
             <a
-              href="http://localhost:4000/api/auth/github"
+              href={`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api'}/auth/github`}
               className={`transition-colors tracking-wide ${
                 isDark
                   ? 'text-slate-400 hover:text-white'
@@ -190,6 +191,7 @@ export default function LandingPage() {
               login
             </a>
           )}
+          <ThemeToggle variant="inline" />
         </nav>
       </header>
 
@@ -245,7 +247,7 @@ export default function LandingPage() {
 
             {/* GitHub Login Button with GitHub Logo inside */}
             <a
-              href="http://localhost:4000/api/auth/github"
+              href={`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api'}/auth/github`}
               className={`px-7 py-4 rounded-full font-black tracking-wide text-sm flex items-center justify-center space-x-3 transition-all transform hover:-translate-y-0.5 border ${
                 isDark
                   ? 'bg-white text-[#030307] hover:bg-[#F5F3FF] border-white/20 shadow-[0_0_30px_rgba(196,181,253,0.25)] hover:shadow-[0_0_45px_rgba(196,181,253,0.4)]'
@@ -261,18 +263,6 @@ export default function LandingPage() {
               </svg>
               <span>Login with GitHub</span>
             </a>
-
-            {/* Pioneer Dev Login Button */}
-            <button
-              onClick={() => setIsDevLoginOpen(true)}
-              className={`text-xs font-mono py-2.5 px-4 rounded-full border backdrop-blur-sm transition-all ${
-                isDark
-                  ? 'text-slate-400 hover:text-[#C4B5FD] border-white/10 hover:border-[#C4B5FD]/40 bg-white/[0.02]'
-                  : 'text-slate-600 hover:text-[#7C3AED] border-[#DDD6FE] hover:border-[#7C3AED]/40 bg-white/70 shadow-sm'
-              }`}
-            >
-              {user ? `Dev: ${user.username}` : 'Pioneer Dev Login'}
-            </button>
           </div>
         </div>
 
@@ -384,29 +374,6 @@ export default function LandingPage() {
           </Link>
         </div>
       </footer>
-
-      {/* 5. Theme Toggle Button on Bottom Right */}
-      <button
-        onClick={toggleTheme}
-        aria-label="Toggle Theme"
-        className={`fixed bottom-6 right-6 z-50 flex items-center space-x-2 px-3.5 py-2 rounded-full backdrop-blur-xl transition-all duration-300 transform hover:scale-105 shadow-xl cursor-pointer ${
-          isDark
-            ? 'bg-[#0A0814]/90 text-[#C4B5FD] border border-[#A78BFA]/30 hover:border-[#C4B5FD] hover:bg-[#120F24] shadow-[0_0_25px_rgba(167,139,250,0.25)]'
-            : 'bg-white/95 text-[#7C3AED] border border-[#DDD6FE] hover:border-[#7C3AED] hover:bg-white shadow-[0_4px_20px_rgba(124,58,237,0.18)]'
-        }`}
-      >
-        {isDark ? (
-          <>
-            <Sun className="w-4 h-4 text-[#DDD6FE]" />
-            <span className="text-xs font-mono font-medium tracking-wide">light</span>
-          </>
-        ) : (
-          <>
-            <Moon className="w-4 h-4 text-[#7C3AED]" />
-            <span className="text-xs font-mono font-medium tracking-wide">dark</span>
-          </>
-        )}
-      </button>
 
       {/* About Modal */}
       {isAboutOpen && (
@@ -525,66 +492,6 @@ export default function LandingPage() {
         </div>
       )}
 
-      {/* Dev Login Modal */}
-      {isDevLoginOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div
-            className={`w-full max-w-sm p-6 rounded-2xl border shadow-2xl relative space-y-4 ${
-              isDark
-                ? 'bg-[#0A0814]/95 border-[#A78BFA]/30 text-white'
-                : 'bg-white/95 border-[#DDD6FE] text-[#09090D]'
-            }`}
-          >
-            <button
-              onClick={() => setIsDevLoginOpen(false)}
-              className="absolute top-4 right-4 p-1 text-slate-400 hover:text-slate-200"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-            <h3 className="text-base font-bold flex items-center space-x-2">
-              <Sparkles
-                className={`w-4 h-4 ${isDark ? 'text-[#C4B5FD]' : 'text-[#7C3AED]'}`}
-              />
-              <span>Pioneer Dev Login</span>
-            </h3>
-            <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-              One-click local authentication without requiring external GitHub App OAuth configuration.
-            </p>
-
-            <form onSubmit={handleDevLogin} className="space-y-3 pt-2">
-              <div>
-                <label
-                  className={`block text-[11px] font-mono mb-1 ${
-                    isDark ? 'text-slate-400' : 'text-slate-600'
-                  }`}
-                >
-                  Developer Username
-                </label>
-                <input
-                  type="text"
-                  value={devUsername}
-                  onChange={(e) => setDevUsername(e.target.value)}
-                  className={`w-full border rounded-lg px-3 py-2 text-xs focus:outline-none font-mono ${
-                    isDark
-                      ? 'bg-[#030307] border-[#231F3D] text-white focus:border-[#C4B5FD]'
-                      : 'bg-white border-[#DDD6FE] text-[#09090D] focus:border-[#7C3AED]'
-                  }`}
-                  required
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={loggingIn}
-                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#8B5CF6] hover:from-[#6D28D9] hover:to-[#7C3AED] text-xs font-bold text-white shadow-lg shadow-purple-500/20 transition-all"
-              >
-                {loggingIn ? 'Authenticating...' : 'Enter Workspace'}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

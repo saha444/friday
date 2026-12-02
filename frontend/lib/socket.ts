@@ -6,7 +6,11 @@ import { useWorkspaceStore } from './store';
 
 const BACKEND_URL =
   process.env.NEXT_PUBLIC_BACKEND_URL ||
-  (typeof window !== 'undefined' ? `${window.location.protocol}//${window.location.hostname}:4000` : 'http://localhost:4000');
+  (process.env.NEXT_PUBLIC_API_URL
+    ? process.env.NEXT_PUBLIC_API_URL.replace(/\/api\/?$/, '')
+    : typeof window !== 'undefined'
+      ? `${window.location.protocol}//${window.location.hostname}:4000`
+      : 'http://localhost:4000');
 
 let socketInstance: Socket | null = null;
 
@@ -16,6 +20,10 @@ export function getSocket(): Socket {
       withCredentials: true,
       transports: ['websocket', 'polling'],
       autoConnect: true,
+      auth: (cb) => {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('friday_token') : null;
+        cb(token ? { token } : {});
+      },
     });
   }
   return socketInstance;

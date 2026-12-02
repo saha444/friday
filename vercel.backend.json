@@ -1,0 +1,12 @@
+{
+  "framework": null,
+  "installCommand": "pnpm install --no-frozen-lockfile",
+  "buildCommand": "pnpm --filter @friday/backend db:generate && pnpm --filter @friday/backend build && mkdir -p public && echo ok > public/health.txt",
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api"
+    }
+  ]
+}

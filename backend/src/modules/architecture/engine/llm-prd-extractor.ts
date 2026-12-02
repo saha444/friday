@@ -8,7 +8,7 @@ export interface LlmExtractOptions {
   timeoutMs?: number;
 }
 
-const GEMINI_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-pro'];
+const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-2.5-pro'];
 
 // ── Zod schema for the raw LLM JSON (lenient in, strict out) ────────────────
 
@@ -302,6 +302,7 @@ EXTRACT EVERY INSTANCE OF (do not summarize or cap the lists):
 
 RULES:
 - Extract, do not design. If the PRD is silent about something, leave it out — do not invent features, pages, entities, or vendors.
+- Never reference, infer, or leak any host platform, workspace tool, or internal system workflow. Extract ONLY facts explicitly present in the PRD below.
 - Every list must be complete: walk the PRD section by section (pages, features, flows, data, integrations, non-functional requirements) and do not leave any out.
 - Respond with a SINGLE valid JSON object, no markdown fences, no commentary, with exactly these top-level keys:
 {"actors": string[], "pages": [{"id","name","description"}], "features": [{"id","name","description","pageNames":[],"requirementIds":[]}], "requirements": [{"identifier","title","description"}], "flows": [{"id","name","featureId","steps":[{"actor","pageOrInterface","action","apiOrValidation","businessLogic","persistence","externalBoundary","response"}]}], "dataEntities": [{"name","attributes":[],"persisted":true,"featureIds":[]}], "externalSystems": [{"name","role","explicit","specifiedProvider"}], "capabilities": {"hasAuthentication","authProviderSpecified","hasDatabasePersistence","hasFileStorage","hasEmailDelivery","hasPayments","paymentProviderSpecified","hasRealtimeCollaboration","realtimeReason","hasAsyncBackgroundProcessing","asyncReason","hasCachingRequirement","cachingReason","hasSearch","searchReason"}, "explicitTechnologies": string[], "assumptions": string[], "decisions": [{"identifier","decision","rationale"}]}

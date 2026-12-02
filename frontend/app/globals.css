@@ -27,6 +27,14 @@
   --primary: #7c3aed;
   --primary-glow: rgba(124, 58, 237, 0.15);
   --accent: #8b5cf6;
+  filter: invert(1) hue-rotate(180deg) contrast(1.05);
+}
+
+:root[data-theme='light'] img,
+:root[data-theme='light'] video,
+:root[data-theme='light'] picture,
+:root[data-theme='light'] canvas {
+  filter: invert(1) hue-rotate(180deg);
 }
 
 body {

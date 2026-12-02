@@ -88,7 +88,7 @@ export class AiService {
       throw new Error('Gemini API key not configured');
     }
 
-    const models = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-pro'];
+    const models = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-2.5-pro'];
 
     for (const model of models) {
       try {
@@ -170,29 +170,36 @@ export class AiService {
     // version. Client-supplied context (PRD text, architecture summaries,
     // canvas state) is intentionally ignored so stale or foreign data can
     // never become part of the answer.
-    const prdText = (band.prd?.versions?.[0]?.content || '').trim();
+    const latestPrdVersion = band.prd?.versions?.[0];
+    const prdText = (latestPrdVersion?.content || '').trim();
 
-    const questionFocus = context?.selectedNode
-      ? `THE QUESTION IS ABOUT THIS ITEM (identity only, for interpreting the question — it is NOT a source of product facts):
-name: ${context.selectedNode.title || ''}
-kind: ${context.selectedNode.type || ''}
+    if (!prdText) {
+      return {
+        answer: 'The provided PRD does not specify this because no PRD version has been saved yet. Please add and save a PRD first.',
+        provider: 'none',
+      };
+    }
 
-`
-      : '';
-
-    const prompt = `You are a senior software engineer. You answer questions about a software product using ONLY the Product Requirements Document (PRD) provided below.
+    const prompt = `You are a senior software architect and engineer. You answer questions and design architectures for a software product using ONLY the latest Product Requirements Document (PRD) provided below.
 
 STRICT GROUNDING RULES:
-- The PRD below is the ONLY source of product information. Do not use any other knowledge, assumption, or outside source.
-- Do NOT invent, assume, or imply any feature, requirement, decision, technology, or behavior that is not explicitly stated in the PRD.
-- If the PRD does not contain the information needed to answer, reply: "The provided PRD does not specify this." and briefly note what is missing. Do not guess or fill the gap.
-- Do not describe, reference, or infer any internal system, platform, tool, or workflow. Discuss only the product as described in the PRD.
-- Be concrete and concise (under ~250 words). Prefer direct answers and recommendations grounded in the PRD.
+1. SINGLE SOURCE OF TRUTH: The PRD below is the ONLY source of product facts. Ignore any outside assumptions, prior context, or external product knowledge.
+2. ARCHITECTURE ACCURACY: When asked to create, propose, or explain an architecture:
+   - Derive ONLY the components, layers, data stores, APIs, and external integrations that are directly required by the features, user flows, and requirements explicitly stated in the PRD.
+   - Every architectural component MUST map to a specific feature, flow, or requirement in the PRD (state which one).
+   - Do NOT invent or add speculative infrastructure (e.g., Redis, message queues, Kafka, Kubernetes, CDNs, microservices, WebSockets, or extra databases) unless the PRD explicitly requires the capability that justifies it.
+   - Only name specific technologies/vendors if the PRD explicitly specifies them; otherwise describe the role generically (e.g., "Relational Database", "Web Client", "Application API").
+3. MISSING INFORMATION: If the PRD does not contain the information needed to answer, reply: "The provided PRD does not specify this." and briefly note what is missing. Do not guess or fill gaps.
+4. ZERO PLATFORM LEAKAGE: Never mention, describe, reference, or infer any host platform, workspace tool, internal system workflow, canvas, nodes, bands, concerns, discussions, or how this prompt or PRD is managed. Discuss ONLY the target product described in the PRD.
+5. CLARITY: Be concrete, structured, and concise. Use clear bullet points or sections when presenting an architecture.
 
 PRODUCT NAME: ${band.name}
-${questionFocus}
+PRD VERSION: v${latestPrdVersion?.versionNumber ?? 1}
+
 PRODUCT REQUIREMENTS DOCUMENT (latest version):
-${prdText ? prdText.substring(0, 12000) : '(No PRD is available yet. Reply with: "The provided PRD does not specify this.")'}
+"""
+${prdText.substring(0, 14000)}
+"""
 
 QUESTION:
 ${question}`;
@@ -210,7 +217,11 @@ ${question}`;
         const response = await this.openai.chat.completions.create({
           model: this.config.get<string>('OPENAI_MODEL', 'gpt-4o'),
           messages: [
-            { role: 'system', content: 'You are a pragmatic senior software engineer advising a product team. Answer concisely.' },
+            {
+              role: 'system',
+              content:
+                'You are a senior software architect. Ground every answer and architecture strictly in the provided PRD only. Never invent unsupported components or reference any host platform or internal system workflow.',
+            },
             { role: 'user', content: prompt },
           ],
         });
@@ -853,26 +864,13 @@ ${prdContent}`;
       }
     }
 
-    // Heuristic structured fallback analysis
+    // Neutral fallback when no AI provider is available — never leak host platform entities or workflows
     return {
-      summary: 'Extracted key requirements and architecture blueprints from PRD content.',
-      keyFeatures: [
-        'Real-time collaborative editing and discussion anchoring',
-        'State-machine driven Concern resolution workflow',
-        'Multi-board visual stage canvas integration',
-        'Git-backed synchronized change proposals and code review',
-      ],
-      technicalRisks: [
-        'Ensuring bidirectional traceability across high-velocity code commits',
-        'Concurrency handling in real-time visual collaboration canvas',
-      ],
-      suggestedArchitecture: [
-        { label: 'Client Application', type: 'frontend', description: 'Next.js 14 App Router UI', technology: 'Next.js, React, Tailwind' },
-        { label: 'API Gateway', type: 'backend', description: 'NestJS REST & WebSocket server', technology: 'NestJS, Socket.IO' },
-        { label: 'Relational Database', type: 'database', description: 'Primary relational data store', technology: 'PostgreSQL, Prisma' },
-        { label: 'Job & Cache Engine', type: 'cache', description: 'Background queues and pub/sub', technology: 'Upstash Redis, Bull' },
-      ],
-      databaseEntities: ['User', 'Band', 'PRD', 'Architecture', 'Discussion', 'Concern', 'Task', 'Commit'],
+      summary: 'AI analysis is currently unavailable. Please configure an AI provider to analyze this PRD.',
+      keyFeatures: [],
+      technicalRisks: [],
+      suggestedArchitecture: [],
+      databaseEntities: [],
     };
   }
 
