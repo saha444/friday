@@ -17,7 +17,6 @@
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\" --ignore-path .prettierignore",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,json,md}\" --ignore-path .prettierignore",
     "postinstall": "pnpm --filter @friday/backend db:generate",
-    "vercel-build": "pnpm --filter @friday/backend db:generate",
     "prepare": "husky"
   },
   "devDependencies": {
