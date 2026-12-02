@@ -374,22 +374,24 @@ export default function IdeFileTree({ width }: IdeFileTreeProps) {
             ) : connectedRepo && gitTree.length > 0 ? (
               renderTree(gitTree)
             ) : (
-              <div className="px-3 py-4 text-center space-y-2">
-                <GitBranch className="w-5 h-5 text-zinc-700 mx-auto" />
-                <p className="text-xs text-zinc-500">
-                  {connectedRepo
-                    ? 'No files loaded for this branch.'
-                    : 'No repository connected to this Band.'}
-                </p>
-                {!connectedRepo && (
-                  <button
-                    onClick={() => setActiveTab('overview')}
-                    className="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300"
-                  >
-                    Connect a GitHub repository →
-                  </button>
-                )}
-              </div>
+              activeTab === 'code' && !connectedRepo ? null : (
+                <div className="px-3 py-4 text-center space-y-2">
+                  <GitBranch className="w-5 h-5 text-zinc-700 mx-auto" />
+                  <p className="text-xs text-zinc-500">
+                    {connectedRepo
+                      ? 'No files loaded for this branch.'
+                      : 'No repository connected to this Band.'}
+                  </p>
+                  {!connectedRepo && (
+                    <button
+                      onClick={() => setActiveTab('overview')}
+                      className="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300"
+                    >
+                      Connect a GitHub repository →
+                    </button>
+                  )}
+                </div>
+              )
             )}
           </div>
         </div>

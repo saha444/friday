@@ -1631,6 +1631,7 @@ function CanvasViewInner() {
             selectionOnDrag
             panOnDrag
             panOnScroll={false}
+            zoomOnScroll={!nodes.some((n) => n.selected)}
             deleteKeyCode={['Backspace', 'Delete']}
             proOptions={{ hideAttribution: true }}
             className="bg-black"
@@ -1646,7 +1647,7 @@ function CanvasViewInner() {
             <MiniMap
               position="bottom-right"
               className="!bg-[#0c0c0c]/95 !border !border-[#2a2a2a] !rounded-xl !shadow-[0_8px_24px_rgba(0,0,0,0.65)] overflow-hidden"
-              style={{ width: 204, height: 132 }}
+              style={{ width: 204, height: 132, marginBottom: 76 }}
               maskColor="rgba(0, 0, 0, 0.68)"
               nodeColor={(n) => {
                 if (n.type === 'PRD') return '#a78bfa';
@@ -1865,6 +1866,7 @@ function CanvasViewInner() {
       {/* Architecture modal */}
       {archModalOpen && (
         <ArchitectureModal
+          bandId={bandId}
           existingCluster={existingArchCluster}
           prdSeed={nodes
             .filter((n) => n.type === 'PRD')
@@ -1960,22 +1962,68 @@ function SaveIcon() {
 // ─── Architecture generation modal ────────────────────────────────────────────
 
 function ArchitectureModal({
+  bandId,
   existingCluster,
   prdSeed,
   onCancel,
   onGenerate,
 }: {
+  bandId?: string;
   existingCluster: boolean;
   prdSeed: string;
   onCancel: () => void;
   onGenerate: (content: string, mode: 'replace' | 'new') => void;
 }) {
+  const [versions, setVersions] = useState<
+    Array<{ id: string; versionNumber: number; title?: string; content: string; createdAt?: string }>
+  >([]);
+  const [versionsLoading, setVersionsLoading] = useState(!!bandId);
+  const [selectedVersionId, setSelectedVersionId] = useState<string>('custom');
   const [content, setContent] = useState(prdSeed);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (!bandId) {
+      setVersionsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setVersionsLoading(true);
+    api
+      .get<any[]>(`/bands/${bandId}/prd/versions`)
+      .then((res) => {
+        if (cancelled) return;
+        const list = Array.isArray(res) ? res : [];
+        setVersions(list);
+        if (list.length > 0) {
+          setSelectedVersionId(list[0].id);
+          setContent(list[0].content || prdSeed);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setVersions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setVersionsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bandId]);
+
+  function handleVersionChange(val: string) {
+    setSelectedVersionId(val);
+    if (val === 'custom') {
+      setContent(prdSeed);
+      return;
+    }
+    const found = versions.find((v) => v.id === val);
+    if (found) setContent(found.content || '');
+  }
+
   function generate(mode: 'replace' | 'new') {
     if (!content.trim()) {
-      alert('Paste or enter some PRD content first.');
+      alert('Select a PRD version or enter PRD content first.');
       return;
     }
     setBusy(true);
@@ -1992,14 +2040,40 @@ function ArchitectureModal({
           <button onClick={onCancel} className="text-zinc-500 hover:text-white text-xs">✕</button>
         </div>
         <p className="text-xs text-zinc-400 leading-relaxed">
-          Friday&apos;s Reasoning Engine derives a minimal, evidence-backed architecture graph from this
-          PRD content. The result is placed on the canvas as connected nodes you can move and edit.
+          Choose which saved PRD version to generate the architecture from, or edit the PRD text below.
         </p>
+
+        {/* PRD Version selector dropdown */}
+        <div className="space-y-1.5">
+          <label className="block text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+            PRD Version
+          </label>
+          {versionsLoading ? (
+            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#161616] border border-[#262626] text-xs text-zinc-400">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-400" />
+              <span>Loading saved PRD versions…</span>
+            </div>
+          ) : (
+            <select
+              value={selectedVersionId}
+              onChange={(e) => handleVersionChange(e.target.value)}
+              className="w-full bg-[#161616] border border-[#262626] focus:border-violet-400/60 rounded-lg px-3 py-2 text-xs text-zinc-100 outline-none cursor-pointer"
+            >
+              {versions.map((v, idx) => (
+                <option key={v.id} value={v.id}>
+                  {`v${v.versionNumber}${idx === 0 ? ' (Latest)' : ''}${v.title ? ` — ${v.title}` : ''}`}
+                </option>
+              ))}
+              <option value="custom">Canvas PRD / Custom text</option>
+            </select>
+          )}
+        </div>
+
         <textarea
           value={content}
           onChange={(e) => setContent(e.target.value)}
           rows={7}
-          placeholder="PRD content (auto-filled from PRD nodes on this page)…"
+          placeholder="PRD content (auto-filled from selected PRD version)…"
           className="w-full bg-[#161616] border border-[#262626] rounded-lg px-3 py-2 text-xs text-zinc-200 outline-none focus:border-violet-400/50 resize-none font-mono"
         />
         {existingCluster && (

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
+import LoadingBuffer from '../ui/LoadingBuffer';
 import { renderMarkdown, markdownFunctionalPoints } from '../../lib/markdown';
 import { relativeTime } from '../../lib/canvas-store';
 
@@ -265,6 +266,17 @@ export default function PrdView() {
       ? detail.acceptanceCriteria
       : selected?.acceptanceCriteria || [];
   const doneCount = detailCriteria.filter((c) => c.done).length;
+
+  if (prdLoading || reqLoading) {
+    return (
+      <LoadingBuffer
+        fullScreen={false}
+        label="Loading product requirements…"
+        sublabel="Syncing latest PRD and tracked requirements"
+        progress={65}
+      />
+    );
+  }
 
   return (
     <div className="flex-1 p-6 overflow-y-auto bg-[#000000] select-none">

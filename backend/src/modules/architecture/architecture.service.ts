@@ -171,7 +171,7 @@ export class ArchitectureService {
     });
 
     const latestSavedPrd = band.prd?.versions?.[0]?.content?.trim();
-    const prdText = latestSavedPrd || customPrdContent?.trim() || '';
+    const prdText = customPrdContent?.trim() || latestSavedPrd || '';
     if (!prdText) {
       throw new BadRequestException(
         'No PRD version found for this band. Please create and save a PRD first before generating architecture.',

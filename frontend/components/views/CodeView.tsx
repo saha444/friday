@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
+import LoadingBuffer from '../ui/LoadingBuffer';
 import { getSocket } from '../../lib/socket';
 import { signatureColorFor } from '../../lib/signature-colors';
 
@@ -478,6 +479,17 @@ function renderUnifiedDiff(patch: string) {
     </div>
   );
 }
+
+  if (!repoChecked && !inspectionContext) {
+    return (
+      <LoadingBuffer
+        fullScreen={false}
+        label="Loading codebase…"
+        sublabel="Checking connected GitHub repository"
+        progress={65}
+      />
+    );
+  }
 
   // No repository connected and no inspection context — show the honest
   // empty state instead of fabricated content (Code is VIEW-ONLY).

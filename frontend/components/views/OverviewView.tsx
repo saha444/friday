@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
+import LoadingBuffer from '../ui/LoadingBuffer';
 import { relativeTime } from '../../lib/canvas-store';
 
 interface RepoInfo {
@@ -68,7 +69,7 @@ export default function OverviewView() {
   const [commits, setCommits] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
   const [pulls, setPulls] = useState<any[]>([]);
-  const [gitLoading, setGitLoading] = useState(false);
+  const [gitLoading, setGitLoading] = useState(true);
 
   // Connect-repository modal
   const [connectOpen, setConnectOpen] = useState(false);
@@ -165,6 +166,17 @@ export default function OverviewView() {
       DRAFT: requirements.filter((r) => r.status === 'DRAFT').length,
     };
   }, [requirements]);
+
+  if (gitLoading) {
+    return (
+      <LoadingBuffer
+        fullScreen={false}
+        label="Loading project overview…"
+        sublabel="Fetching repository, PRD versions & requirements"
+        progress={65}
+      />
+    );
+  }
 
   return (
     <div className="flex-1 p-6 overflow-y-auto bg-[#000000] space-y-6 select-none">

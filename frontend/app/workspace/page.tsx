@@ -10,6 +10,8 @@ import OverviewView from '../../components/views/OverviewView';
 import PrdView from '../../components/views/PrdView';
 import CodeView from '../../components/views/CodeView';
 import CanvasView from '../../components/canvas/CanvasView';
+import BandspaceOnboardingView from '../../components/views/BandspaceOnboardingView';
+import LoadingBuffer from '../../components/ui/LoadingBuffer';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
 import { useRealtimeCollaboration } from '../../lib/socket';
@@ -36,6 +38,8 @@ export default function WorkspacePage() {
   useRealtimeCollaboration();
 
   const [loading, setLoading] = useState(true);
+  const [loadingStage, setLoadingStage] = useState('Verifying your session…');
+  const [loadingProgress, setLoadingProgress] = useState(20);
 
   // Opening (or switching) a Band always lands on the Canvas workspace
   useEffect(() => {
@@ -109,14 +113,23 @@ export default function WorkspacePage() {
 
   async function checkAuth() {
     try {
+      setLoadingStage('Verifying your session…');
+      setLoadingProgress(25);
       const me = await api.get('/auth/me');
       setUser(me);
-      // Load user bands
+
+      setLoadingStage('Loading your bandspace…');
+      setLoadingProgress(65);
       const userBands = await api.get('/bands/my');
-      setBands(userBands || []);
-      if (userBands && userBands.length > 0 && !activeBand && !isHomeView) {
-        setActiveBand(userBands[0]);
+      const resolvedBands = Array.isArray(userBands) ? userBands : [];
+      setBands(resolvedBands);
+
+      setLoadingStage('Preparing workspace…');
+      setLoadingProgress(100);
+      if (resolvedBands.length > 0 && !activeBand && !isHomeView) {
+        setActiveBand(resolvedBands[0]);
       }
+      await new Promise((r) => setTimeout(r, 180));
     } catch {
       setUser(null);
     } finally {
@@ -168,6 +181,9 @@ export default function WorkspacePage() {
       {isHomeView ? (
         /* HOME PAGE: 4-SECTION DISCORD + IDE VIEW WITH DRAG RESIZING */
         <HomeView />
+      ) : !activeBand ? (
+        /* FULL-VIEW BANDSPACE ONBOARDING (New users or no active band selected) */
+        <BandspaceOnboardingView />
       ) : (
         /* BAND PAGE: IDE EXPLORER + PLAYGROUND + CREW PANEL */
         <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">

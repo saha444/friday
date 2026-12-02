@@ -18,7 +18,7 @@ function Card({ selected, accent = 'border-violet-400/70', children, style }: Sh
   return (
     <div
       className={`rounded-lg border bg-[#101010] shadow-[0_4px_16px_rgba(0,0,0,0.5)] transition-colors ${
-        selected ? accent : 'border-[#2a2a2a]'
+        selected ? `${accent} nowheel` : 'border-[#2a2a2a]'
       }`}
       style={{ width: 'var(--node-width, 320px)', ...style }}
     >
