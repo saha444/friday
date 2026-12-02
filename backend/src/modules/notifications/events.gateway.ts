@@ -25,7 +25,7 @@ export interface BandMemberInfo {
 
 @WebSocketGateway({
   cors: {
-    origin: '*',
+    origin: true,
     credentials: true,
   },
   namespace: '/',

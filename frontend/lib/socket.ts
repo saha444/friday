@@ -14,6 +14,18 @@ const BACKEND_URL =
 
 let socketInstance: Socket | null = null;
 
+function readSocketToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  if (window.location.hash && window.location.hash.startsWith('#token=')) {
+    const token = decodeURIComponent(window.location.hash.slice('#token='.length));
+    if (token) {
+      localStorage.setItem('friday_token', token);
+      return token;
+    }
+  }
+  return localStorage.getItem('friday_token');
+}
+
 export function getSocket(): Socket {
   if (!socketInstance) {
     socketInstance = io(BACKEND_URL, {
@@ -21,7 +33,7 @@ export function getSocket(): Socket {
       transports: ['websocket', 'polling'],
       autoConnect: true,
       auth: (cb) => {
-        const token = typeof window !== 'undefined' ? localStorage.getItem('friday_token') : null;
+        const token = readSocketToken();
         cb(token ? { token } : {});
       },
     });
