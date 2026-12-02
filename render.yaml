@@ -3,13 +3,11 @@ services:
     name: friday-backend
     runtime: node
     plan: free
-    buildCommand: pnpm install --no-frozen-lockfile && pnpm --filter @friday/backend db:generate && pnpm --filter @friday/backend build
+    buildCommand: corepack enable && pnpm install --no-frozen-lockfile && pnpm --filter @friday/types build && pnpm --filter @friday/backend db:generate && pnpm --filter @friday/backend build
     startCommand: pnpm --filter @friday/backend start:prod
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 4000
       - key: FRONTEND_URL
         value: https://friday-frontend-woad.vercel.app
       - key: DATABASE_URL
