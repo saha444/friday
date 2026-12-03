@@ -1691,8 +1691,10 @@ function CanvasViewInner() {
             snapGrid={[16, 16]}
             connectionMode={connecting ? ConnectionMode.Loose : ConnectionMode.Strict}
             connectionRadius={30}
-            selectionOnDrag
-            panOnDrag
+            selectionOnDrag={false}
+            selectionKeyCode="Shift"
+            panOnDrag={true}
+            nodeDragThreshold={8}
             panOnScroll={false}
             zoomOnScroll={!nodes.some((n) => n.selected)}
             deleteKeyCode={['Backspace', 'Delete']}
