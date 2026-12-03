@@ -94,9 +94,10 @@ export const GeminiCanvasNode = memo(({ id, data, selected }: NodeProps) => {
         {answer && (
           <>
             <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono pt-1">Answer</div>
-            <div className="bg-[#161616] border border-[#262626] rounded-md px-2.5 py-2 text-xs text-zinc-300 leading-relaxed max-h-56 overflow-y-auto whitespace-pre-wrap">
-              {answer}
-            </div>
+            <div
+              className="md-preview bg-[#161616] border border-[#262626] rounded-md px-2.5 py-2 max-h-56 overflow-y-auto"
+              dangerouslySetInnerHTML={{ __html: renderMarkdown(answer) }}
+            />
           </>
         )}
       </div>
