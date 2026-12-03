@@ -261,12 +261,21 @@ export const ImageCanvasNode = memo(({ id, data, selected }: NodeProps) => {
         </>
       ) : (
         <button
-          onClick={() => inputRef.current?.click()}
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            inputRef.current?.click();
+          }}
           onPointerDown={(e) => e.stopPropagation()}
-          className="w-full h-40 flex flex-col items-center justify-center gap-2 text-zinc-500 hover:text-zinc-300 border-b border-[#1e1e1e]"
+          className="nodrag nopan w-full h-40 flex flex-col items-center justify-center gap-2 text-zinc-500 hover:text-zinc-300 border-b border-[#1e1e1e] cursor-pointer"
         >
           <Upload className="w-5 h-5" />
-          <span className="text-xs">Upload image or screenshot</span>
+          <span className="text-xs">
+            {(data.status as string) === 'loading' ? 'Uploading…' : 'Upload image or screenshot'}
+          </span>
+          {(data.error as string) && (
+            <span className="text-[11px] text-rose-400 px-3 text-center">{data.error as string}</span>
+          )}
         </button>
       )}
       <div className="flex items-center justify-between px-3 py-1.5">

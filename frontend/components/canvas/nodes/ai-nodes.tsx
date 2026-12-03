@@ -298,10 +298,14 @@ export const PrdCanvasNode = memo(({ id, data, selected }: NodeProps) => {
                 Generate
               </button>
               <button
-                onClick={() => fileRef.current?.click()}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  fileRef.current?.click();
+                }}
                 onPointerDown={(e) => e.stopPropagation()}
                 title="Upload a .md or .txt file as the PRD"
-                className="flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-[#1a1a1a] hover:bg-[#242424] text-zinc-300 text-[10px] font-semibold border border-[#2c2c2c] transition-colors"
+                className="nodrag nopan flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-[#1a1a1a] hover:bg-[#242424] text-zinc-300 text-[10px] font-semibold border border-[#2c2c2c] transition-colors cursor-pointer"
               >
                 <FileUp className="w-3 h-3" />
                 Upload

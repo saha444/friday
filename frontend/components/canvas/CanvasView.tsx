@@ -1271,36 +1271,61 @@ function CanvasViewInner() {
 
   const uploadImageToNode = useCallback(
     async (nodeId: string, file: File) => {
-      if (file.size > 1.5 * 1024 * 1024) {
-        updateNodeData(nodeId, { status: 'error', error: 'Image too large (max 1.5 MB)' });
+      if (file.size > 15 * 1024 * 1024) {
+        updateNodeData(nodeId, { status: 'error', error: 'Image too large (max 15 MB)' });
         return;
       }
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-      // Capture aspect ratio for proportional resizing
-      const ratio = await new Promise<number>((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve(img.naturalHeight / Math.max(1, img.naturalWidth));
-        img.onerror = () => resolve(0.6);
-        img.src = dataUrl;
-      });
-      updateNodeData(nodeId, {
-        src: dataUrl,
-        caption: file.name,
-        _minHeight: 220,
-        _ratio: ratio,
-      });
-      setNodes((nds) =>
-        nds.map((n) => {
-          if (n.id !== nodeId) return n;
-          const w = n.width || 300;
-          return { ...n, data: { ...n.data, _minHeight: Math.round(w * ratio), _ratio: ratio } };
-        }),
-      );
+      updateNodeData(nodeId, { status: 'loading', error: undefined });
+      try {
+        const rawDataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = reject;
+          el.src = rawDataUrl;
+        });
+
+        const ratio = img.naturalHeight / Math.max(1, img.naturalWidth);
+
+        // Compress large images onto an offscreen canvas so high-res screenshots upload smoothly
+        let finalDataUrl = rawDataUrl;
+        const MAX_DIM = 1600;
+        if (file.size > 800 * 1024 || img.naturalWidth > MAX_DIM || img.naturalHeight > MAX_DIM) {
+          const scale = Math.min(1, MAX_DIM / Math.max(img.naturalWidth, img.naturalHeight));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            finalDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          }
+        }
+
+        updateNodeData(nodeId, {
+          src: finalDataUrl,
+          caption: file.name,
+          status: 'idle',
+          error: undefined,
+          _minHeight: 220,
+          _ratio: ratio,
+        });
+        setNodes((nds) =>
+          nds.map((n) => {
+            if (n.id !== nodeId) return n;
+            const w = n.width || 300;
+            return { ...n, data: { ...n.data, _minHeight: Math.round(w * ratio), _ratio: ratio } };
+          }),
+        );
+      } catch {
+        updateNodeData(nodeId, { status: 'error', error: 'Could not read image file' });
+      }
     },
     [updateNodeData, setNodes],
   );
