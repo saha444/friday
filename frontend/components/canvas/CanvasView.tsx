@@ -330,8 +330,25 @@ function CanvasViewInner() {
     const pid = activePageIdRef.current;
     if (!pid || !bandId) return;
     if (!dirtyRef.current) return;
+    const groupPos = new Map(
+      nodesRef.current.filter((n) => n.type === 'group').map((g) => [g.id, g.position]),
+    );
     const payload: PageSyncPayload = {
-      nodes: nodesRef.current.map((n) => nodeToRow(n, pid, bandId)),
+      nodes: nodesRef.current
+        .filter((n) => n.type !== 'group')
+        .map((n) => {
+          const parentPos = n.parentId ? groupPos.get(n.parentId) : undefined;
+          const absNode = parentPos
+            ? {
+                ...n,
+                position: {
+                  x: parentPos.x + n.position.x,
+                  y: parentPos.y + n.position.y,
+                },
+              }
+            : n;
+          return nodeToRow(absNode, pid, bandId);
+        }),
       edges: edgesRef.current.map((e) => edgeToRow(e, pid, bandId)),
     };
     const saved = await useCanvasStore.getState().syncPage(bandId, pid, payload);
