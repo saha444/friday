@@ -43,6 +43,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
       exception instanceof Error ? exception.stack : String(exception),
     );
 
+    // Never expose the raw backend URL or JSON error page on browser OAuth redirects
+    if (request.url?.startsWith('/api/auth/github')) {
+      const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+      response.redirect(`${frontendUrl}/?authError=1`);
+      return;
+    }
+
     response.status(statusCode).json({
       statusCode,
       error,

@@ -22,6 +22,17 @@ export class UsersService {
    * Guarantees that the username matches GitHub username, disambiguating if collided.
    */
   async upsertFromGitHub(data: UpsertFromGitHubData): Promise<User> {
+    // Resolve safe email (avoid P2002 unique constraint if email belongs to another account)
+    let safeEmail = data.email;
+    if (safeEmail) {
+      const existingByEmail = await this.prisma.user.findUnique({
+        where: { email: safeEmail },
+      });
+      if (existingByEmail && existingByEmail.githubId !== data.githubId) {
+        safeEmail = null;
+      }
+    }
+
     // 1. Check if user already exists by githubId
     const existingByGithub = await this.prisma.user.findUnique({
       where: { githubId: data.githubId },
@@ -31,9 +42,8 @@ export class UsersService {
       return this.prisma.user.update({
         where: { id: existingByGithub.id },
         data: {
-          username: data.username,
           displayName: data.displayName || data.username,
-          email: data.email,
+          email: safeEmail,
           avatarUrl: data.avatarUrl,
           githubToken: data.githubToken,
         },
@@ -41,22 +51,22 @@ export class UsersService {
     }
 
     // 2. Check if username is already taken by someone else
-    let finalUsername = data.username;
+    let finalUsername = data.username || `user-${data.githubId.slice(-6)}`;
     const existingByUsername = await this.prisma.user.findUnique({
       where: { username: finalUsername },
     });
 
     if (existingByUsername && existingByUsername.githubId !== data.githubId) {
       // Username exists for a different user (e.g. seeded dev user), suffix it
-      finalUsername = `${data.username}-${data.githubId.slice(-4)}`;
+      finalUsername = `${finalUsername}-${data.githubId.slice(-4)}`;
     }
 
     return this.prisma.user.create({
       data: {
         githubId: data.githubId,
         username: finalUsername,
-        displayName: data.displayName || data.username,
-        email: data.email,
+        displayName: data.displayName || finalUsername,
+        email: safeEmail,
         avatarUrl: data.avatarUrl,
         githubToken: data.githubToken,
       },
