@@ -4,6 +4,8 @@ import React, { useState, useEffect } from 'react';
 import {
   Users,
   Palette,
+  UserMinus,
+  Shield,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../lib/store';
 import { api } from '../../lib/api';
@@ -22,6 +24,42 @@ export default function CrewPanel({ width }: CrewPanelProps) {
   const [members, setMembers] = useState<any[]>([]);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [isUpdatingColor, setIsUpdatingColor] = useState(false);
+  const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+
+  const isCreator = !!(
+    user &&
+    activeBand &&
+    ((activeBand as any).creatorId
+      ? (activeBand as any).creatorId === user.id
+      : activeBand.role === 'ADMIN')
+  );
+
+  async function handleRoleChange(targetUserId: string, nextRole: string) {
+    if (!activeBand || busyMemberId) return;
+    setBusyMemberId(targetUserId);
+    try {
+      await api.patch(`/bands/${activeBand.id}/members/${targetUserId}/role`, { role: nextRole });
+      await loadBandMembers();
+    } catch (err: any) {
+      alert(err?.message || 'Could not update collaborator role');
+    } finally {
+      setBusyMemberId(null);
+    }
+  }
+
+  async function handleRemoveMember(targetUserId: string, displayName: string) {
+    if (!activeBand || busyMemberId) return;
+    if (!confirm(`Remove ${displayName} from ${activeBand.name}?`)) return;
+    setBusyMemberId(targetUserId);
+    try {
+      await api.delete(`/bands/${activeBand.id}/members/${targetUserId}`);
+      await loadBandMembers();
+    } catch (err: any) {
+      alert(err?.message || 'Could not remove collaborator');
+    } finally {
+      setBusyMemberId(null);
+    }
+  }
 
   // Signature color lookup: userId → band-scoped color (with deterministic fallback)
   const colorMap = colorMapFromMembers(members);
@@ -190,6 +228,30 @@ export default function CrewPanel({ width }: CrewPanelProps) {
                       )}
                     </div>
                     <p className="text-xs text-zinc-500 truncate">Engineer</p>
+                    {isCreator && !isMe && m.user?.id && (
+                      <div className="flex items-center gap-1.5 mt-1.5">
+                        <select
+                          value={m.role}
+                          disabled={busyMemberId === m.user.id}
+                          onChange={(e) => handleRoleChange(m.user.id, e.target.value)}
+                          className="flex-1 bg-[#141414] border border-[#2a2a2a] rounded px-1.5 py-0.5 text-[10px] font-mono text-zinc-300 outline-none focus:border-violet-400/60 cursor-pointer"
+                          title="Assign collaborator role"
+                        >
+                          <option value="ADMIN">Crew Lead</option>
+                          <option value="MEMBER">Engineer</option>
+                          <option value="CLIENT">Client</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={busyMemberId === m.user.id}
+                          onClick={() => handleRemoveMember(m.user.id, m.user?.displayName || m.user?.username || 'member')}
+                          className="p-1 rounded text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                          title="Remove from Band"
+                        >
+                          <UserMinus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
                 );
@@ -242,6 +304,30 @@ export default function CrewPanel({ width }: CrewPanelProps) {
                       )}
                     </div>
                     <p className="text-xs text-zinc-500 truncate">Client Stakeholder</p>
+                    {isCreator && !isMe && m.user?.id && (
+                      <div className="flex items-center gap-1.5 mt-1.5">
+                        <select
+                          value={m.role}
+                          disabled={busyMemberId === m.user.id}
+                          onChange={(e) => handleRoleChange(m.user.id, e.target.value)}
+                          className="flex-1 bg-[#141414] border border-[#2a2a2a] rounded px-1.5 py-0.5 text-[10px] font-mono text-zinc-300 outline-none focus:border-violet-400/60 cursor-pointer"
+                          title="Assign collaborator role"
+                        >
+                          <option value="ADMIN">Crew Lead</option>
+                          <option value="MEMBER">Engineer</option>
+                          <option value="CLIENT">Client</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={busyMemberId === m.user.id}
+                          onClick={() => handleRemoveMember(m.user.id, m.user?.displayName || m.user?.username || 'member')}
+                          className="p-1 rounded text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                          title="Remove from Band"
+                        >
+                          <UserMinus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
                 );

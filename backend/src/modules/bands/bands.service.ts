@@ -337,7 +337,14 @@ export class BandsService {
     targetUserId: string,
     role: BandMemberRole,
   ) {
-    await this.requireAdmin(bandId, requestingUserId);
+    const band = await this.prisma.band.findUnique({ where: { id: bandId } });
+    if (!band) throw new NotFoundException('Band not found');
+    if (band.creatorId !== requestingUserId) {
+      throw new ForbiddenException('Only the Band creator can assign or change collaborator roles');
+    }
+    if (targetUserId === band.creatorId) {
+      throw new ForbiddenException('Cannot change the Band creator role');
+    }
 
     // Prevent removing the last admin
     if (role !== BandMemberRole.ADMIN) {
@@ -388,9 +395,13 @@ export class BandsService {
    * Remove a member from a Band (Admin only).
    */
   async removeMember(bandId: string, requestingUserId: string, targetUserId: string) {
-    await this.requireAdmin(bandId, requestingUserId);
+    const band = await this.prisma.band.findUnique({ where: { id: bandId } });
+    if (!band) throw new NotFoundException('Band not found');
+    if (band.creatorId !== requestingUserId) {
+      throw new ForbiddenException('Only the Band creator can remove collaborators');
+    }
 
-    if (requestingUserId === targetUserId) {
+    if (requestingUserId === targetUserId || targetUserId === band.creatorId) {
       throw new ForbiddenException('Use the leave endpoint to leave a Band yourself');
     }
 
