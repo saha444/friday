@@ -658,15 +658,56 @@ function CanvasViewInner() {
           setEdges((eds) => eds.filter((e) => !removeIds.has(e.source) && !removeIds.has(e.target)));
         }
 
-        const vp = reactFlow.getViewport();
-        const center = { x: -vp.x / vp.zoom, y: -vp.y / vp.zoom };
         const positions = archNodes
           .map((n) => ({ x: n.positionX ?? 0, y: n.positionY ?? 0 }))
           .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
         const minX = positions.length ? Math.min(...positions.map((p) => p.x)) : 0;
         const minY = positions.length ? Math.min(...positions.map((p) => p.y)) : 0;
+        const maxX = positions.length ? Math.max(...positions.map((p) => p.x)) : 0;
+        const maxY = positions.length ? Math.max(...positions.map((p) => p.y)) : 0;
+
+        // Place cleanly to the right of all existing canvas nodes so it never overlaps PRDs
+        const remainingNodes =
+          mode === 'replace'
+            ? nodesRef.current.filter((n) => !(n.data?.architectureClusterId as string))
+            : nodesRef.current;
+        const vp = reactFlow.getViewport();
+        let originX = -vp.x / vp.zoom + 80;
+        let originY = -vp.y / vp.zoom + 40;
+        if (remainingNodes.length > 0) {
+          const rightmost = Math.max(
+            ...remainingNodes.map((n) => n.position.x + (n.width || n.measured?.width || 340)),
+          );
+          const topmost = Math.min(...remainingNodes.map((n) => n.position.y));
+          originX = rightmost + 140;
+          originY = topmost;
+        }
+
+        const padX = 40;
+        const padY = 48;
+        const groupWidth = Math.max(420, maxX - minX + 280 + padX * 2);
+        const groupHeight = Math.max(260, maxY - minY + 180 + padY * 2);
 
         const clusterId = newId('arch');
+        const groupNode: Node = {
+          id: clusterId,
+          type: 'group',
+          position: { x: originX, y: originY },
+          style: {
+            width: groupWidth,
+            height: groupHeight,
+            backgroundColor: 'rgba(139, 92, 246, 0.04)',
+            border: '1.5px dashed rgba(167, 139, 250, 0.35)',
+            borderRadius: 16,
+            padding: 12,
+          },
+          data: {
+            label: 'Architecture',
+            architectureClusterId: clusterId,
+          },
+          selected: false,
+        };
+
         const idMap = new Map<string, string>();
         const newNodes: Node[] = archNodes.map((n) => {
           const nid = newId('an');
@@ -674,9 +715,11 @@ function CanvasViewInner() {
           return {
             id: nid,
             type: 'ARCHITECTURE',
+            parentId: clusterId,
+            extent: 'parent' as const,
             position: {
-              x: center.x + (n.positionX ?? 0) - minX,
-              y: center.y + (n.positionY ?? 0) - minY,
+              x: padX + (n.positionX ?? 0) - minX,
+              y: padY + (n.positionY ?? 0) - minY,
             },
             data: {
               title: n.label,
@@ -702,7 +745,7 @@ function CanvasViewInner() {
           }));
 
         pushHistory();
-        setNodes((nds) => [...nds, ...newNodes]);
+        setNodes((nds) => [...nds, groupNode, ...newNodes]);
         setEdges((eds) => [...eds, ...newEdges]);
         scheduleSave();
       } catch (err: any) {
@@ -733,13 +776,8 @@ function CanvasViewInner() {
         console.warn('PRD persistence to band failed:', (err as any)?.message);
         return;
       }
-      // Regenerate + persist the architecture from the saved PRD — backend
-      // version AND the visible canvas cluster (replace mode, fire-and-forget).
-      regenerateArchitectureFromPrd(content, 'replace', (msg) =>
-        console.warn('Architecture regeneration from PRD failed:', msg),
-      );
     },
-    [bandId, regenerateArchitectureFromPrd],
+    [bandId],
   );
 
   const schedulePrdPersist = useCallback(
