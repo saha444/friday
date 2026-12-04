@@ -1340,6 +1340,8 @@ function CanvasViewInner() {
             return { ...n, data: { ...n.data, _minHeight: Math.round(w * ratio), _ratio: ratio } };
           }),
         );
+        // Immediately persist uploaded media so it survives page refresh
+        setTimeout(() => flushSave(), 100);
       } catch {
         updateNodeData(nodeId, { status: 'error', error: 'Could not read image file' });
       }
