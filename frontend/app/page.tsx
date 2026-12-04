@@ -21,6 +21,7 @@ import ParticleDrift from '../components/ui/particle-drift';
 import DecryptedText from '../components/ui/decrypted-text';
 import ScrollReveal from '../components/ui/scroll-reveal';
 import ThemeToggle from '../components/ui/ThemeToggle';
+import LoadingBuffer from '../components/ui/LoadingBuffer';
 import { api } from '../lib/api';
 
 const ROTATING_WORDS = [
@@ -88,6 +89,33 @@ export default function LandingPage() {
     } finally {
       setLoggingIn(false);
     }
+  }
+
+  const [isConnectingGithub, setIsConnectingGithub] = useState(false);
+
+  async function handleGithubLogin(e: React.MouseEvent) {
+    e.preventDefault();
+    if (isConnectingGithub) return;
+    setIsConnectingGithub(true);
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
+    const deadline = Date.now() + 45_000;
+
+    // Wake up the backend in the background while keeping the user on Friday's frontend
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch(`${apiUrl}/auth/me`, {
+          method: 'GET',
+          credentials: 'include',
+        });
+        // Any HTTP response (200 or 401) confirms the backend is awake and ready
+        if (res.status < 500) break;
+      } catch {
+        // Still waking up — retry shortly
+      }
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+
+    window.location.href = `${apiUrl}/auth/github`;
   }
 
   const isDark = true;
@@ -182,7 +210,8 @@ export default function LandingPage() {
           ) : (
             <a
               href={`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api'}/auth/github`}
-              className={`transition-colors tracking-wide ${
+              onClick={handleGithubLogin}
+              className={`transition-colors tracking-wide cursor-pointer ${
                 isDark
                   ? 'text-slate-400 hover:text-white'
                   : 'text-slate-600 hover:text-[#09090D]'
@@ -248,7 +277,8 @@ export default function LandingPage() {
             {/* GitHub Login Button with GitHub Logo inside */}
             <a
               href={`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api'}/auth/github`}
-              className={`px-7 py-4 rounded-full font-black tracking-wide text-sm flex items-center justify-center space-x-3 transition-all transform hover:-translate-y-0.5 border ${
+              onClick={handleGithubLogin}
+              className={`px-7 py-4 rounded-full font-black tracking-wide text-sm flex items-center justify-center space-x-3 transition-all transform hover:-translate-y-0.5 border cursor-pointer ${
                 isDark
                   ? 'bg-white text-[#030307] hover:bg-[#F5F3FF] border-white/20 shadow-[0_0_30px_rgba(196,181,253,0.25)] hover:shadow-[0_0_45px_rgba(196,181,253,0.4)]'
                   : 'bg-[#09090D] text-white hover:bg-[#181825] border-black/20 shadow-[0_4px_25px_rgba(9,9,13,0.25)] hover:shadow-[0_6px_30px_rgba(124,58,237,0.3)]'
@@ -492,6 +522,14 @@ export default function LandingPage() {
         </div>
       )}
 
+      {isConnectingGithub && (
+        <div className="fixed inset-0 z-[100]">
+          <LoadingBuffer
+            label="Connecting to GitHub…"
+            sublabel="Preparing your Friday workspace"
+          />
+        </div>
+      )}
     </div>
   );
 }
